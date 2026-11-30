@@ -154,7 +154,7 @@ const Q = new URLSearchParams(location.search);
 const W = 854, H = 480;            // working / capture resolution (mirrored)
 const OW = 1280, OH = 720;         // final video resolution
 const CAP_FPS = 24, CLIP_MS = 2200;
-// Soundtracks (mp3 files are not shipped: drop your own next to index.html; a missing file falls back to profile C).
+// Soundtracks. Files live next to index.html; if one is missing the start screen says so and profile C (synth) plays instead.
 // start = second of the file where the video begins (on a beat), beats = beats per clip.
 const TRACKS = {
   A: { label: "PROFILE A", file: "FNAF SISTER LOCATION Song by JT Music - Join Us For A Bite [SFM].mp3", start: 162, bpm: 86, beats: 4 },

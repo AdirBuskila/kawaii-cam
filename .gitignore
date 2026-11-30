@@ -1,5 +1,7 @@
-# media is local-only: bring your own soundtrack
+# the two bundled soundtracks are tracked; other media stays local
 *.mp3
+!Tokyo.mp3
+!FNAF SISTER LOCATION Song by JT Music - Join Us For A Bite \[SFM\].mp3
 *.mp4
 *.webm
 .claude/

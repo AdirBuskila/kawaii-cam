@@ -26,6 +26,7 @@ Needs Chrome or Edge and an internet connection on first load (the tracking mode
 
 | Stage | What happens |
 | --- | --- |
+| Guide | Each step shows an upper-body pose diagram, a short checklist, and the required hand shape (open palm or fist) drawn inside the on-camera targets. |
 | Capture | [MediaPipe](https://ai.google.dev/edge/mediapipe/solutions/guide) Hand Landmarker + Face Landmarker track 21 points per hand and a 478-point face mesh. Each pose is checked from finger extension and hand position relative to the face, then ~2 s of frames are recorded. |
 | "Rendering" | MediaPipe's selfie segmenter cuts the person out of every recorded frame. |
 | The reveal | A canvas renderer composites the cut-outs over a pink background with floating hearts, sparkles, cheek blush and cat ears pinned to the face mesh, boomerang-loops each clip, zooms on the beat and adds captions. |
@@ -33,9 +34,17 @@ Needs Chrome or Edge and an internet connection on first load (the tracking mode
 
 ## Soundtrack
 
-No music is shipped. Out of the box it plays a small built-in synth jingle.
+Three profiles, picked from the deliberately boring "AUDIO FEEDBACK" dropdown on the start screen (it never shows a song name, so the joke stays hidden):
 
-To use your own track, drop an mp3 next to `index.html` and point an entry of the `TRACKS` block at the top of the script to it:
+| Profile | Plays | Starts at | Cuts |
+| --- | --- | --- | --- |
+| A | `FNAF SISTER LOCATION Song by JT Music - Join Us For A Bite [SFM].mp3` | 2:42 | every 4 beats, 86 BPM |
+| **B (default)** | `Tokyo.mp3` | 0:18 | every 6 beats, 102 BPM |
+| C | built-in synth jingle, no file needed | — | every 8 beats, 128 BPM |
+
+Both mp3s sit next to `index.html`, so it works straight after cloning. The dropdown shows `· OK` when the profile's file is found and `· FILE MISSING` if it is not, in which case the synth plays instead.
+
+To use your own track, drop an mp3 in the folder and edit an entry of the `TRACKS` block at the top of the script:
 
 ```js
 B: { label: "PROFILE B", file: "Tokyo.mp3", start: 18.18, bpm: 102, beats: 6 },
@@ -45,7 +54,7 @@ B: { label: "PROFILE B", file: "Tokyo.mp3", start: 18.18, bpm: 102, beats: 6 },
 - `bpm` — tempo, so the zoom punches land on the beat
 - `beats` — beats per clip before cutting to the next pose
 
-The "AUDIO FEEDBACK" dropdown on the start screen switches profiles without giving the joke away.
+The music belongs to its respective artists and is included only so the project runs out of the box.
 
 ## Keys
 
