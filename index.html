@@ -43,9 +43,15 @@
   .card { position:absolute; background:rgba(12,24,20,.9); border:1px solid var(--line); color:var(--g);
     width:150px; padding:16px 12px 12px; text-align:center; backdrop-filter:blur(6px); }
   .card svg { width:74px; height:74px; display:block; margin:0 auto 10px; stroke:var(--g); fill:none; stroke-width:2.4; stroke-linecap:round; stroke-linejoin:round; }
+  #cardL { width:236px; padding:12px 14px 14px; }
+  #cardL svg { width:182px; height:171px; stroke-width:1.8; margin-bottom:8px; }
+  #cardL .sk { fill:rgba(61,220,151,.1); } #cardL .hd { fill:rgba(61,220,151,.38); stroke:#bfffe4; stroke-width:1.3; }
+  #cardL .arm { stroke-width:9; stroke:rgba(61,220,151,.6); } #cardL .sm { fill:#bfffe4; stroke:#bfffe4; } #cardL .tick { stroke:#bfffe4; stroke-width:1.5; }
+  #tips { list-style:none; padding:0; margin:10px 0 0; text-align:left; font-size:10px; line-height:1.75; color:#cfe9de; letter-spacing:.04em; border-top:1px solid var(--line); padding-top:8px; }
+  #tips li::before { content:"▸ "; color:var(--g); }
   .card b { display:block; font-size:10.5px; letter-spacing:.14em; font-weight:800; line-height:1.5; }
   .card small { display:block; font-size:9.5px; color:var(--dim); letter-spacing:.1em; margin-top:4px; }
-  #cardL { left:4.5vw; top:50%; transform:translateY(-30%); }
+  #cardL { left:3vw; top:46%; transform:translateY(-50%); }
   #cardR { right:4.5vw; top:22%; }
   .meter { height:3px; background:rgba(61,220,151,.18); margin-top:10px; }
   .meter span { display:block; height:100%; width:0; background:var(--g); }
@@ -94,7 +100,7 @@
     <div class="spec">
       HAND LANDMARK MODEL <b id="s1">loading…</b><br>
       FACE MESH MODEL <b id="s2">loading…</b><br>
-      AUDIO FEEDBACK <b><select id="trk-sel"><option value="A">PROFILE A</option><option value="B">PROFILE B</option><option value="C">PROFILE C</option></select></b><br>
+      AUDIO FEEDBACK <b><select id="trk-sel"><option value="A">PROFILE A</option><option value="B">PROFILE B</option><option value="C">PROFILE C</option></select> <span id="trk-st"></span></b><br>
       SUBJECT ISOLATION MODEL <b id="s3">loading…</b>
     </div>
     <button class="go" id="go" disabled>LOADING MODELS…</button>
@@ -106,7 +112,7 @@
   <div class="tl"><i></i>HANDTRACK&nbsp;·&nbsp;MOCAP CALIBRATION</div>
   <div class="tr"><span id="fps">CAM 01 · -- FPS</span><br><span id="trk">TRACKING · --</span></div>
   <div class="bl">SESSION 0x4B41 · 21 PT HAND MODEL · 478 PT FACE MESH</div>
-  <div class="card" id="cardL"><div id="icon"></div><b id="cardLt">OPEN BOTH HANDS</b><small>TARGET GESTURE</small></div>
+  <div class="card" id="cardL"><div id="icon"></div><b id="cardLt">OPEN BOTH HANDS</b><small>TARGET GESTURE</small><ul id="tips"></ul></div>
   <div class="card" id="cardR">
     <svg viewBox="0 0 80 80"><circle cx="40" cy="40" r="28"/><path d="M29 34v4M51 34v4M28 47c6 8 18 8 24 0"/></svg>
     <b id="cardRt">FACE LOCK</b><small>EXPRESSION</small><div class="meter"><span id="smile"></span></div>
@@ -183,27 +189,52 @@ addEventListener("resize", fit); fit();
 function show(id) { for (const l of document.querySelectorAll(".layer")) l.classList.toggle("on", l.id === id); }
 
 /* ------------------------------------------------------------------ icons */
-const SVG = p => `<svg viewBox="0 0 80 80">${p}</svg>`;
+// Upper-body pose diagrams: torso, head, arms, and hands drawn with real fingers / knuckles.
+const OPEN = (x, y, r, f, k = 1.15) => `<g transform="translate(${x} ${y}) rotate(${r}) scale(${k * f} ${k})" class="hd">
+  <rect x="-8" y="-4" width="16" height="15" rx="5"/><rect x="-8" y="-19" width="3.4" height="16" rx="1.7"/><rect x="-3.7" y="-22" width="3.4" height="19" rx="1.7"/>
+  <rect x=".6" y="-21" width="3.4" height="18" rx="1.7"/><rect x="4.9" y="-17" width="3.4" height="14" rx="1.7"/><rect x="-15.5" y="-3" width="3.6" height="12" rx="1.8" transform="rotate(-38 -10 8)"/></g>`;
+const FIST = (x, y, r, f, k = 1.1) => `<g transform="translate(${x} ${y}) rotate(${r}) scale(${k * f} ${k})" class="hd">
+  <rect x="-9" y="-8" width="18" height="17" rx="6"/><path d="M-4.5 -8v7M0 -8v7M4.5 -8v7M-9 3h12"/></g>`;
+const ARMS = (ex, ey, wx, wy) => `<path class="arm" d="M43 124L${ex} ${ey}L${wx} ${wy}M117 124L${160 - ex} ${ey}L${160 - wx} ${wy}"/>`;
+const BUST = (smile, mid, top) => `<svg viewBox="0 0 160 150"><path class="sk" d="M26 152c0-27 19-41 54-41s54 14 54 41"/>${mid}
+  <circle class="sk" cx="80" cy="50" r="22"/><path d="M72 45v4M88 45v4"/>${smile ? '<path class="sm" d="M68 55c5 10 19 10 24 0z"/>' : '<path d="M73 59c4 3 10 3 14 0"/>'}${top}</svg>`;
 const ICONS = {
-  open: SVG('<path d="M27 46V22a4 4 0 0 1 8 0v16V14a4 4 0 0 1 8 0v24V17a4 4 0 0 1 8 0v24V27a4 4 0 0 1 8 0v23c0 12-8 20-19 20-9 0-14-5-18-12l-7-12a4 4 0 0 1 7-4z"/>'),
-  chin: SVG('<circle cx="40" cy="30" r="15"/><path d="M34 27v3M46 27v3M35 36c3 3 7 3 10 0"/><path d="M14 66V46l6-10 5 4-3 9 14 7M66 66V46l-6-10-5 4 3 9-14 7"/>'),
-  fist: SVG('<rect x="20" y="30" width="40" height="34" rx="10"/><path d="M20 40h40M30 30v-4a5 5 0 0 1 10 0v4M40 30v-5a5 5 0 0 1 10 0v5M50 31v-2a5 5 0 0 1 10 0v12M30 30a5 5 0 0 0-10 0v10"/>'),
-  smile: SVG('<circle cx="40" cy="28" r="15"/><path d="M34 25v3M46 25v3M33 33c4 5 10 5 14 0"/><path d="M28 70V56c0-5 5-9 12-9s12 4 12 9v14M40 47v23"/>'),
+  open: BUST(0, ARMS(20, 116, 22, 74), OPEN(22, 56, -6, -1) + OPEN(138, 56, 6, 1) + '<path class="tick" d="M5 26l-4-6M22 20v-8M39 26l4-6M121 26l-4-6M138 20v-8M155 26l4-6"/>'),
+  chin: BUST(0, ARMS(30, 142, 50, 96), OPEN(47, 78, -24, -1) + OPEN(113, 78, 24, 1)),
+  fist: BUST(0, ARMS(28, 134, 52, 78), FIST(56, 60, -12, -1) + FIST(104, 60, 12, 1)),
+  smile: BUST(1, ARMS(38, 142, 70, 96), FIST(72, 84, 0, -1, .95) + FIST(88, 84, 0, 1, .95)),
 };
+// same hand shapes, drawn inside the on-camera targets so the required hand pose is unmistakable
+function glyph(c, x, y, sz, type, flip) {
+  c.save(); c.translate(x, y); c.scale(sz / 24 * flip, sz / 24); c.lineWidth = 1.5; c.lineJoin = "round";
+  c.strokeStyle = "rgba(255,255,255,.95)"; c.fillStyle = "rgba(255,255,255,.2)";
+  const fist = dx => { c.beginPath(); c.roundRect(dx - 9, -8, 18, 17, 6); c.fill(); c.stroke(); c.beginPath(); for (const k of [-4.5, 0, 4.5]) { c.moveTo(dx + k, -8); c.lineTo(dx + k, -1); } c.moveTo(dx - 9, 3); c.lineTo(dx + 3, 3); c.stroke(); };
+  if (type === "open") {
+    c.translate(0, 5); c.beginPath(); c.roundRect(-8, -4, 16, 15, 5);
+    for (const [fx, fy, fh] of [[-8, -19, 16], [-3.7, -22, 19], [.6, -21, 18], [4.9, -17, 14]]) c.roundRect(fx, fy, 3.4, fh, 1.7);
+    c.save(); c.translate(-10, 8); c.rotate(-.66); c.roundRect(-5.5, -11, 3.6, 12, 1.8); c.restore(); c.fill(); c.stroke();
+  } else if (type === "fist") fist(0);
+  else { fist(-9.5); c.scale(-1, 1); fist(-9.5); }
+  c.restore();
+}
 
 /* ------------------------------------------------------------------ steps */
 const STEPS = [
   { name: "OPEN BOTH HANDS", icon: "open", need: "open", r: .78,
     title: "Open both hands", sub: "Palms to the sensor, either side of your head — wiggle your fingers",
-    targets: f => [{ x: f.cx - 1.3 * f.fw, y: f.cy, l: "L HAND" }, { x: f.cx + 1.3 * f.fw, y: f.cy, l: "R HAND" }] },
+    tips: ["Both hands up, level with your head", "Palms facing the camera", "All five fingers spread", "One hand in each circle"],
+    targets: f => [{ x: f.cx - 1.3 * f.fw, y: f.cy, l: "OPEN PALM" }, { x: f.cx + 1.3 * f.fw, y: f.cy, l: "OPEN PALM" }] },
   { name: "HANDS BESIDE CHIN", icon: "chin", need: "open", r: .62,
     title: "Both hands beside your chin", sub: "Open palms framing your face — sway gently",
-    targets: f => [{ x: f.chx - .8 * f.fw, y: f.chy - .05 * f.fw, l: "L PALM" }, { x: f.chx + .8 * f.fw, y: f.chy - .05 * f.fw, l: "R PALM" }] },
+    tips: ["Lower both hands to chin height", "Keep the fingers open, not curled", "One palm either side of your jaw", "Elbows down and in"],
+    targets: f => [{ x: f.chx - .8 * f.fw, y: f.chy - .05 * f.fw, l: "OPEN PALM" }, { x: f.chx + .8 * f.fw, y: f.chy - .05 * f.fw, l: "OPEN PALM" }] },
   { name: "FIST TO CHEEK", icon: "fist", need: "fist", r: .6,
     title: "Make a fist to each cheek", sub: "Knuckles on your cheeks — tilt your head side to side",
-    targets: f => [{ x: f.elx - .12 * f.fw, y: f.ely + .28 * f.fw, l: "L FIST" }, { x: f.erx + .12 * f.fw, y: f.ery + .28 * f.fw, l: "R FIST" }] },
+    tips: ["Close both hands into fists", "Rest one fist on each cheek", "Knuckles touching your face", "Keep your face visible in between"],
+    targets: f => [{ x: f.elx - .12 * f.fw, y: f.ely + .28 * f.fw, l: "FIST" }, { x: f.erx + .12 * f.fw, y: f.ery + .28 * f.fw, l: "FIST" }] },
   { name: "HANDS UNDER CHIN", icon: "smile", need: "any", r: .62, smile: true,
     title: "Hands together under your chin", sub: "…and give a big smile for the expression baseline",
+    tips: ["Bring both hands together", "Hold them just under your chin", "Big smile, teeth showing", "Smile bar on the right must fill up"],
     targets: f => [{ x: f.chx, y: f.chy + .32 * f.fw, l: "HANDS" }] },
 ];
 
@@ -342,6 +373,7 @@ function setUI(step, mode) {
   const key = step + mode; if (key === uiKey) return; uiKey = key;
   const st = STEPS[step];
   $("icon").innerHTML = ICONS[st.icon]; $("cardLt").textContent = st.name;
+  $("tips").innerHTML = st.tips.map(t => `<li>${t}</li>`).join("");
   $("ik").textContent = `STEP 0${step + 1} / 04 · GESTURE SAMPLE`;
   $("ih").textContent = st.title; $("is").textContent = st.sub;
   $("inst").classList.toggle("rec", mode === "rec");
@@ -435,9 +467,8 @@ function captureTick(now) {
     vctx.beginPath(); vctx.arc(t.x, t.y, r, 0, 7);
     vctx.fillStyle = t.ok ? "rgba(61,220,151,.5)" : "rgba(255,79,125,.55)"; vctx.fill();
     vctx.lineWidth = 2 * px; vctx.strokeStyle = t.ok ? "#3ddc97" : "#ff4f7d"; vctx.stroke();
-    vctx.beginPath(); vctx.moveTo(t.x - 7 * px, t.y); vctx.lineTo(t.x + 7 * px, t.y); vctx.moveTo(t.x, t.y - 7 * px); vctx.lineTo(t.x, t.y + 7 * px);
-    vctx.strokeStyle = "#fff"; vctx.lineWidth = 1.4 * px; vctx.stroke();
-    const tw = 54 * px, th = 15 * px; vctx.fillStyle = "rgba(10,14,13,.85)"; vctx.fillRect(t.x - tw / 2, t.y + r + 5 * px, tw, th);
+    glyph(vctx, t.x, t.y, r * .72, step.need, ev.T.length === 1 ? 1 : (t === ev.T[0] ? -1 : 1));
+    const tw = 66 * px, th = 15 * px; vctx.fillStyle = "rgba(10,14,13,.85)"; vctx.fillRect(t.x - tw / 2, t.y + r + 5 * px, tw, th);
     vctx.fillStyle = "#fff"; vctx.font = `600 ${8.5 * px}px "JetBrains Mono",monospace`; vctx.fillText(t.ok ? "LOCKED" : t.l, t.x, t.y + r + 15.5 * px);
   }
   vctx.setTransform(1, 0, 0, 1, 0, 0);
@@ -628,7 +659,15 @@ addEventListener("keydown", e => {
   if (e.key === "r" || e.key === "R") location.reload();
 });
 $("again").onclick = () => location.reload();
-$("trk-sel").value = Object.keys(TRACKS).find(k => TRACKS[k] === track); $("trk-sel").onchange = e => setTrack(e.target.value, true);
+$("trk-sel").value = Object.keys(TRACKS).find(k => TRACKS[k] === track); // shows on the start screen whether the chosen profile's mp3 is really there (otherwise the synth plays)
+async function checkTrack() {
+  const el = $("trk-st"), tr = track; el.style.color = ""; el.textContent = "";
+  if (!tr.file) { el.textContent = "· synth"; return; }
+  let ok = false; try { ok = (await fetch(encodeURIComponent(tr.file), { method: "HEAD", cache: "no-store" })).ok; } catch (e) {}
+  if (tr !== track) return;
+  el.textContent = ok ? "· OK" : "· FILE MISSING"; if (!ok) el.style.color = "#ff8080";
+}
+$("trk-sel").onchange = e => { setTrack(e.target.value, true); checkTrack(); }; checkTrack();
 
 $("go").onclick = async () => {
   $("go").disabled = true; $("err").textContent = "";
@@ -647,7 +686,7 @@ $("go").onclick = async () => {
 
 loadModels().then(() => { $("go").disabled = false; $("go").textContent = "BEGIN CALIBRATION"; window.__ready = true; })
   .catch(e => { console.error(e); $("go").textContent = "MODEL LOAD FAILED"; $("err").textContent = e.message; });
-window.__S = S;
+window.__S = S; window.__music = () => ({ file: track.file, start: track.start, loaded: !!musicBuf, dur: DUR });
 </script>
 </body>
 </html>
