@@ -1,0 +1,653 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>HANDTRACK · Motion Capture Calibration</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;600;800&family=Mochiy+Pop+One&display=swap" rel="stylesheet">
+<style>
+  :root { --g:#3ddc97; --gd:#0e1614; --line:rgba(61,220,151,.32); --ink:#e9f3ee; --dim:#8ea39a; --pink:#ff4f7d; }
+  * { box-sizing:border-box; margin:0; }
+  html,body { height:100%; background:#0b0f0e; color:var(--ink); overflow:hidden;
+    font-family:"JetBrains Mono",ui-monospace,Consolas,monospace; }
+  #view { position:fixed; inset:0; width:100%; height:100%; display:block; }
+  .layer { position:fixed; inset:0; display:none; }
+  .layer.on { display:block; }
+
+  /* ---------- boot ---------- */
+  #boot.on { display:grid; place-items:center; background:
+     radial-gradient(1200px 600px at 50% 40%, #14201c 0%, #0b0f0e 70%); }
+  .bootbox { width:min(560px,90vw); }
+  .brand { display:flex; align-items:center; gap:12px; letter-spacing:.32em; font-weight:800; font-size:15px; }
+  .brand i { width:14px; height:14px; border:2px solid var(--g); transform:rotate(45deg); display:block; }
+  .bootbox h1 { font-size:30px; font-weight:800; margin:26px 0 10px; letter-spacing:-.01em; }
+  .bootbox p { color:var(--dim); font-size:13px; line-height:1.7; }
+  .spec { margin:26px 0; border:1px solid var(--line); background:rgba(14,22,20,.7); padding:14px 16px; font-size:12px; line-height:2; color:var(--dim); }
+  .spec b { color:var(--g); font-weight:600; float:right; }
+  button.go { font:inherit; font-weight:800; letter-spacing:.2em; font-size:13px; color:#06110d; background:var(--g);
+    border:0; padding:16px 26px; cursor:pointer; width:100%; }
+  button.go:disabled { background:#24332e; color:#5d7068; cursor:wait; }
+  button.go:not(:disabled):hover { filter:brightness(1.1); }
+  .spec select { font:inherit; color:var(--g); background:transparent; border:0; outline:0; cursor:pointer; text-align:right; }
+  .spec option { background:#0e1614; }
+  #err { color:#ff8080; font-size:12px; margin-top:12px; min-height:1.4em; }
+
+  /* ---------- capture HUD ---------- */
+  .tl,.tr,.bl { position:absolute; font-size:11px; letter-spacing:.14em; color:#fff; text-shadow:0 1px 6px rgba(0,0,0,.7); }
+  .tl { top:22px; left:26px; display:flex; gap:10px; align-items:center; font-weight:800; }
+  .tl i { width:10px; height:10px; border:2px solid var(--g); transform:rotate(45deg); }
+  .tr { top:22px; right:26px; text-align:right; line-height:1.8; }
+  .bl { bottom:22px; left:26px; color:rgba(255,255,255,.75); }
+  .card { position:absolute; background:rgba(12,24,20,.9); border:1px solid var(--line); color:var(--g);
+    width:150px; padding:16px 12px 12px; text-align:center; backdrop-filter:blur(6px); }
+  .card svg { width:74px; height:74px; display:block; margin:0 auto 10px; stroke:var(--g); fill:none; stroke-width:2.4; stroke-linecap:round; stroke-linejoin:round; }
+  .card b { display:block; font-size:10.5px; letter-spacing:.14em; font-weight:800; line-height:1.5; }
+  .card small { display:block; font-size:9.5px; color:var(--dim); letter-spacing:.1em; margin-top:4px; }
+  #cardL { left:4.5vw; top:50%; transform:translateY(-30%); }
+  #cardR { right:4.5vw; top:22%; }
+  .meter { height:3px; background:rgba(61,220,151,.18); margin-top:10px; }
+  .meter span { display:block; height:100%; width:0; background:var(--g); }
+  #inst { position:absolute; left:50%; bottom:7vh; transform:translateX(-50%); width:min(520px,80vw);
+    background:rgba(10,14,13,.88); border:1px solid rgba(255,255,255,.14); padding:14px 22px 14px; text-align:center; backdrop-filter:blur(8px); }
+  #inst .k { font-size:10px; letter-spacing:.2em; color:var(--dim); }
+  #inst h2 { font-size:21px; font-weight:800; margin:7px 0 4px; color:#fff; }
+  #inst .s { font-size:11.5px; color:#b9c8c1; }
+  #inst .bar { height:3px; background:rgba(255,255,255,.14); margin:12px 0 9px; }
+  #inst .bar span { display:block; height:100%; width:0; background:var(--g); }
+  #inst .st { font-size:10px; letter-spacing:.18em; color:var(--g); }
+  #inst.rec .st { color:#ff5b6b; } #inst.rec .bar span { background:#ff5b6b; }
+
+  /* ---------- complete / render ---------- */
+  #done.on { display:grid; place-items:center; background:#1a1e1d; transition:background 1.4s ease; }
+  #done.pinkish { background:#c9a2c6; }
+  .donebox { text-align:center; }
+  .check { width:64px; height:64px; border:2px solid var(--g); border-radius:50%; margin:0 auto 20px; display:grid; place-items:center; transition:opacity .5s; }
+  .check svg { width:28px; stroke:var(--g); fill:none; stroke-width:3; stroke-linecap:round; stroke-linejoin:round; }
+  .donebox h3 { letter-spacing:.34em; font-size:17px; font-weight:800; transition:color 1s; }
+  .donebox p { margin-top:12px; font-size:11px; letter-spacing:.2em; color:var(--dim); transition:color 1s; }
+  .rbar { width:min(440px,60vw); height:8px; border-radius:8px; background:rgba(255,255,255,.12); margin:26px auto 0; overflow:hidden; opacity:0; transition:opacity .6s; }
+  .rbar span { display:block; height:100%; width:0; border-radius:8px; background:var(--g); transition:background 1s; }
+  #done.pinkish .check { opacity:0; }
+  #done.pinkish h3 { color:#fff; } #done.pinkish p { color:#ffe6f4; }
+  #done.pinkish .rbar { background:rgba(255,255,255,.35); }
+  #done.pinkish .rbar span { background:#ff5fb3; box-shadow:0 0 18px #ff7cc4, 0 0 40px #ff9fd4; }
+  #done.loading .rbar { opacity:1; }
+
+  /* ---------- end controls ---------- */
+  #end { pointer-events:none; }
+  #end .btns { position:absolute; right:22px; bottom:22px; display:flex; gap:10px; pointer-events:auto; }
+  #end a, #end button { font-family:"Mochiy Pop One",sans-serif; font-size:15px; color:#fff; background:#ff5fa8; border:3px solid #fff;
+    border-radius:999px; padding:10px 20px; text-decoration:none; cursor:pointer; box-shadow:0 6px 18px rgba(255,80,160,.45); }
+  #end button { background:#b98cf5; }
+</style>
+</head>
+<body>
+<canvas id="view"></canvas>
+
+<div id="boot" class="layer on">
+  <div class="bootbox">
+    <div class="brand"><i></i>HANDTRACK</div>
+    <h1>Motion capture calibration</h1>
+    <p>Records four short reference gestures to calibrate the hand-tracking model for a new subject. Takes about 30 seconds. Sit centred, about an arm's length from the camera.</p>
+    <div class="spec">
+      HAND LANDMARK MODEL <b id="s1">loading…</b><br>
+      FACE MESH MODEL <b id="s2">loading…</b><br>
+      AUDIO FEEDBACK <b><select id="trk-sel"><option value="A">PROFILE A</option><option value="B">PROFILE B</option><option value="C">PROFILE C</option></select></b><br>
+      SUBJECT ISOLATION MODEL <b id="s3">loading…</b>
+    </div>
+    <button class="go" id="go" disabled>LOADING MODELS…</button>
+    <div id="err"></div>
+  </div>
+</div>
+
+<div id="hud" class="layer">
+  <div class="tl"><i></i>HANDTRACK&nbsp;·&nbsp;MOCAP CALIBRATION</div>
+  <div class="tr"><span id="fps">CAM 01 · -- FPS</span><br><span id="trk">TRACKING · --</span></div>
+  <div class="bl">SESSION 0x4B41 · 21 PT HAND MODEL · 478 PT FACE MESH</div>
+  <div class="card" id="cardL"><div id="icon"></div><b id="cardLt">OPEN BOTH HANDS</b><small>TARGET GESTURE</small></div>
+  <div class="card" id="cardR">
+    <svg viewBox="0 0 80 80"><circle cx="40" cy="40" r="28"/><path d="M29 34v4M51 34v4M28 47c6 8 18 8 24 0"/></svg>
+    <b id="cardRt">FACE LOCK</b><small>EXPRESSION</small><div class="meter"><span id="smile"></span></div>
+  </div>
+  <div id="inst">
+    <div class="k" id="ik">STEP 01 / 04 · GESTURE SAMPLE</div>
+    <h2 id="ih">Open both hands</h2>
+    <div class="s" id="is"></div>
+    <div class="bar"><span id="ib"></span></div>
+    <div class="st" id="ist">ALIGN HANDS WITH TARGETS</div>
+  </div>
+</div>
+
+<div id="done" class="layer">
+  <div class="donebox">
+    <div class="check"><svg viewBox="0 0 28 28"><path d="M5 15l6 6L23 8"/></svg></div>
+    <h3 id="dh">MOTION CAPTURE COMPLETE</h3>
+    <p id="dp">4 / 4 SAMPLES ACQUIRED</p>
+    <div class="rbar"><span id="rb"></span></div>
+  </div>
+</div>
+
+<div id="end" class="layer">
+  <div class="btns"><a id="dl" download="kawaii.webm">save video ♡</a><button id="again">again ↻</button></div>
+</div>
+
+<video id="cam" playsinline muted style="display:none"></video>
+
+<script type="module">
+const MP = "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@1.2.3";
+const MODELS = {
+  hand: "https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task",
+  face: "https://storage.googleapis.com/mediapipe-models/face_landmarker/face_landmarker/float16/1/face_landmarker.task",
+  seg:  "https://storage.googleapis.com/mediapipe-models/image_segmenter/selfie_multiclass_256x256/float32/latest/selfie_multiclass_256x256.tflite",
+};
+
+/* ------------------------------------------------------------------ config */
+const Q = new URLSearchParams(location.search);
+const W = 854, H = 480;            // working / capture resolution (mirrored)
+const OW = 1280, OH = 720;         // final video resolution
+const CAP_FPS = 24, CLIP_MS = 2200;
+// Soundtracks (mp3 files are not shipped: drop your own next to index.html; a missing file falls back to profile C).
+// start = second of the file where the video begins (on a beat), beats = beats per clip.
+const TRACKS = {
+  A: { label: "PROFILE A", file: "FNAF SISTER LOCATION Song by JT Music - Join Us For A Bite [SFM].mp3", start: 162, bpm: 86, beats: 4 },
+  B: { label: "PROFILE B", file: "Tokyo.mp3", start: 18.18, bpm: 102, beats: 6 },
+  C: { label: "PROFILE C", file: null, start: 0, bpm: 128, beats: 8 },   // built-in synth jingle
+};
+let track = TRACKS.B, BPM, BEAT, SEG, DUR;
+function setTrack(id, save) {
+  track = TRACKS[id] || TRACKS.B;
+  BPM = +(Q.get("bpm") || track.bpm); BEAT = 60 / BPM; SEG = track.beats * BEAT; DUR = 4 * SEG + 4 * BEAT;
+  if (save) try { localStorage.setItem("kawaiiTrack2", id); } catch (e) {}
+}
+setTrack(Q.get("track") || (() => { try { return localStorage.getItem("kawaiiTrack2"); } catch (e) {} })() || "B");
+const AUTO = Q.has("auto");        // test mode: steps pass by themselves
+const CAPTIONS = ["uwu ♡", "so kawaii~", "nyaa~ ♡", "notice me senpai", "the end ♡"];
+
+const $ = id => document.getElementById(id);
+const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+const view = $("view"), vctx = view.getContext("2d");
+const cam = $("cam");
+const work = Object.assign(document.createElement("canvas"), { width: W, height: H });
+const wctx = work.getContext("2d", { willReadFrequently: false });
+const out = Object.assign(document.createElement("canvas"), { width: OW, height: OH });
+const octx = out.getContext("2d");
+
+function fit() {
+  const d = Math.min(2, devicePixelRatio || 1);
+  view.width = Math.round(innerWidth * d); view.height = Math.round(innerHeight * d);
+}
+addEventListener("resize", fit); fit();
+function show(id) { for (const l of document.querySelectorAll(".layer")) l.classList.toggle("on", l.id === id); }
+
+/* ------------------------------------------------------------------ icons */
+const SVG = p => `<svg viewBox="0 0 80 80">${p}</svg>`;
+const ICONS = {
+  open: SVG('<path d="M27 46V22a4 4 0 0 1 8 0v16V14a4 4 0 0 1 8 0v24V17a4 4 0 0 1 8 0v24V27a4 4 0 0 1 8 0v23c0 12-8 20-19 20-9 0-14-5-18-12l-7-12a4 4 0 0 1 7-4z"/>'),
+  chin: SVG('<circle cx="40" cy="30" r="15"/><path d="M34 27v3M46 27v3M35 36c3 3 7 3 10 0"/><path d="M14 66V46l6-10 5 4-3 9 14 7M66 66V46l-6-10-5 4 3 9-14 7"/>'),
+  fist: SVG('<rect x="20" y="30" width="40" height="34" rx="10"/><path d="M20 40h40M30 30v-4a5 5 0 0 1 10 0v4M40 30v-5a5 5 0 0 1 10 0v5M50 31v-2a5 5 0 0 1 10 0v12M30 30a5 5 0 0 0-10 0v10"/>'),
+  smile: SVG('<circle cx="40" cy="28" r="15"/><path d="M34 25v3M46 25v3M33 33c4 5 10 5 14 0"/><path d="M28 70V56c0-5 5-9 12-9s12 4 12 9v14M40 47v23"/>'),
+};
+
+/* ------------------------------------------------------------------ steps */
+const STEPS = [
+  { name: "OPEN BOTH HANDS", icon: "open", need: "open", r: .78,
+    title: "Open both hands", sub: "Palms to the sensor, either side of your head — wiggle your fingers",
+    targets: f => [{ x: f.cx - 1.3 * f.fw, y: f.cy, l: "L HAND" }, { x: f.cx + 1.3 * f.fw, y: f.cy, l: "R HAND" }] },
+  { name: "HANDS BESIDE CHIN", icon: "chin", need: "open", r: .62,
+    title: "Both hands beside your chin", sub: "Open palms framing your face — sway gently",
+    targets: f => [{ x: f.chx - .8 * f.fw, y: f.chy - .05 * f.fw, l: "L PALM" }, { x: f.chx + .8 * f.fw, y: f.chy - .05 * f.fw, l: "R PALM" }] },
+  { name: "FIST TO CHEEK", icon: "fist", need: "fist", r: .6,
+    title: "Make a fist to each cheek", sub: "Knuckles on your cheeks — tilt your head side to side",
+    targets: f => [{ x: f.elx - .12 * f.fw, y: f.ely + .28 * f.fw, l: "L FIST" }, { x: f.erx + .12 * f.fw, y: f.ery + .28 * f.fw, l: "R FIST" }] },
+  { name: "HANDS UNDER CHIN", icon: "smile", need: "any", r: .62, smile: true,
+    title: "Hands together under your chin", sub: "…and give a big smile for the expression baseline",
+    targets: f => [{ x: f.chx, y: f.chy + .32 * f.fw, l: "HANDS" }] },
+];
+
+/* ------------------------------------------------------------------ state */
+const S = { phase: "boot", step: 0, mode: "seek", stepT: 0, holdT: 0, recT: 0, lastCap: 0, coolT: 0, clips: [[], [], [], []], force: false };
+let handLm, faceLm, segm, F = null, faceSeen = 0, hands = [], lastVT = -1, fpsN = 0, fpsT = 0, lastTs = 0;
+
+/* ------------------------------------------------------------------ models */
+async function loadModels() {
+  const { FilesetResolver, HandLandmarker, FaceLandmarker, ImageSegmenter } = await import(`${MP}/vision_bundle.mjs`);
+  const fs = await FilesetResolver.forVisionTasks(`${MP}/wasm`);
+  const make = async (Cls, path, opts, el) => {
+    let m;
+    for (const delegate of ["GPU", "CPU"]) {
+      try { m = await Cls.createFromOptions(fs, { baseOptions: { modelAssetPath: path, delegate }, ...opts }); break; }
+      catch (e) { console.warn(Cls.name, delegate, "failed", e); }
+    }
+    $(el).textContent = m ? "ready" : "failed";
+    return m;
+  };
+  [handLm, faceLm, segm] = await Promise.all([
+    make(HandLandmarker, MODELS.hand, { runningMode: "VIDEO", numHands: 2, minHandDetectionConfidence: .4, minHandPresenceConfidence: .4, minTrackingConfidence: .4 }, "s1"),
+    make(FaceLandmarker, MODELS.face, { runningMode: "VIDEO", numFaces: 1, outputFaceBlendshapes: true }, "s2"),
+    make(ImageSegmenter, MODELS.seg, { runningMode: "IMAGE", outputConfidenceMasks: true, outputCategoryMask: false }, "s3"),
+  ]);
+  if (!handLm || !faceLm) throw new Error("Could not load the tracking models (check the internet connection).");
+}
+
+/* ------------------------------------------------------------------ audio */
+let actx, master, recDest, musicBuf = null, noiseBuf;
+function initAudio() {
+  actx = new AudioContext();
+  master = actx.createGain(); master.gain.value = .5;
+  const comp = actx.createDynamicsCompressor();
+  recDest = actx.createMediaStreamDestination();
+  master.connect(comp); comp.connect(actx.destination); comp.connect(recDest);
+  noiseBuf = actx.createBuffer(1, actx.sampleRate, actx.sampleRate);
+  const d = noiseBuf.getChannelData(0); for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
+  if (track.file) fetch(encodeURIComponent(track.file)).then(r => r.ok ? r.arrayBuffer() : null).then(b => b && actx.decodeAudioData(b))
+    .then(b => { if (b) musicBuf = b; else console.warn("soundtrack missing, using synth:", track.file); }).catch(e => console.warn("soundtrack failed, using synth", e));
+}
+function tone(t, midi, dur, type, vol) {
+  const o = actx.createOscillator(), g = actx.createGain();
+  o.type = type; o.frequency.value = 440 * 2 ** ((midi - 69) / 12);
+  g.gain.setValueAtTime(0.0001, t); g.gain.linearRampToValueAtTime(vol, t + .008); g.gain.exponentialRampToValueAtTime(.0006, t + dur);
+  o.connect(g); g.connect(master); o.start(t); o.stop(t + dur + .05);
+}
+function kick(t) {
+  const o = actx.createOscillator(), g = actx.createGain();
+  o.frequency.setValueAtTime(165, t); o.frequency.exponentialRampToValueAtTime(45, t + .12);
+  g.gain.setValueAtTime(.9, t); g.gain.exponentialRampToValueAtTime(.001, t + .24);
+  o.connect(g); g.connect(master); o.start(t); o.stop(t + .26);
+}
+function noise(t, dur, freq, vol, type = "highpass") {
+  const s = actx.createBufferSource(), f = actx.createBiquadFilter(), g = actx.createGain();
+  s.buffer = noiseBuf; f.type = type; f.frequency.value = freq;
+  g.gain.setValueAtTime(vol, t); g.gain.exponentialRampToValueAtTime(.001, t + dur);
+  s.connect(f); f.connect(g); g.connect(master); s.start(t); s.stop(t + dur + .02);
+}
+const blip = (midi = 84, n = 1) => { if (!actx) return; for (let i = 0; i < n; i++) tone(actx.currentTime + i * .09, midi + i * 5, .12, "sine", .25); };
+
+const CHORDS = [[48, [60, 64, 67]], [43, [59, 62, 67]], [45, [60, 64, 69]], [41, [60, 65, 69]]];
+const MELODY = [
+  [[0, 76, .5], [.5, 79, .5], [1, 84, 1], [2, 79, .5], [2.5, 76, .5], [3, 79, 1]],
+  [[0, 74, .5], [.5, 79, .5], [1, 83, 1], [2, 79, .5], [2.5, 74, .5], [3, 79, 1]],
+  [[0, 76, .5], [.5, 81, .5], [1, 84, 1], [2, 81, .5], [2.5, 76, .5], [3, 81, 1]],
+  [[0, 77, .5], [.5, 81, .5], [1, 84, .5], [1.5, 86, .5], [2, 84, 1], [3, 81, 1]],
+  [[0, 76, .5], [.5, 79, .5], [1, 84, 1], [2, 88, .5], [2.5, 84, .5], [3, 79, 1]],
+  [[0, 74, .5], [.5, 79, .5], [1, 83, 1], [2, 86, .5], [2.5, 83, .5], [3, 79, 1]],
+  [[0, 81, .5], [.5, 84, .5], [1, 88, 1], [2, 84, .5], [2.5, 81, .5], [3, 84, 1]],
+  [[0, 84, .5], [.5, 86, .5], [1, 88, 1], [2, 86, .5], [2.5, 84, .5], [3, 79, 1]],
+];
+function playMusic(t0) {
+  if (musicBuf) {
+    const s = actx.createBufferSource(), g = actx.createGain(); s.buffer = musicBuf;
+    g.gain.setValueAtTime(1.5, t0 + DUR - .5); g.gain.linearRampToValueAtTime(0, t0 + DUR);
+    s.connect(g); g.connect(master); s.start(t0, track.start, DUR + .1); return;
+  }
+  for (let i = 0; i < 7; i++) tone(t0 + i * .03, 84 + [0, 4, 7, 12, 16, 19, 24][i], .5, "sine", .08); // sparkle in
+  for (let bar = 0; bar < 8; bar++) {
+    const [root, tri] = CHORDS[bar % 4], bt = t0 + bar * 4 * BEAT;
+    for (let b = 0; b < 4; b++) {
+      const t = bt + b * BEAT;
+      kick(t);
+      if (b % 2) { noise(t, .13, 1500, .32, "bandpass"); noise(t, .08, 6000, .12); }
+      noise(t + BEAT / 2, .05, 8000, .13);
+      tone(t, root, .22, "triangle", .3); tone(t + BEAT / 2, root + 12, .2, "triangle", .34);
+      for (let k = 0; k < 4; k++) tone(t + k * BEAT / 4, tri[(b + k) % 3] + 12 + (k === 3 ? 12 : 0), .11, "square", .035);
+    }
+    for (const [o, m, d] of MELODY[bar]) {
+      tone(bt + o * BEAT, m, d * BEAT * 1.1, "sine", .2);
+      tone(bt + o * BEAT, m + 12, d * BEAT * .6, "triangle", .05);
+    }
+  }
+  const te = t0 + 32 * BEAT; kick(te);
+  [72, 76, 79, 84, 88, 91, 96].forEach((m, i) => tone(te + i * BEAT / 4, m, 1.4, "sine", .16));
+  tone(te, 48, 1.6, "triangle", .3);
+}
+
+/* ------------------------------------------------------------------ tracking */
+function readFace(res) {
+  const lm = res && res.faceLandmarks && res.faceLandmarks[0]; if (!lm) return null;
+  const P = i => [lm[i].x * W, lm[i].y * H];
+  let a = P(234), b = P(454); if (a[0] > b[0]) [a, b] = [b, a];
+  let c1 = P(205), c2 = P(425); if (c1[0] > c2[0]) [c1, c2] = [c2, c1];
+  const ch = P(152), tp = P(10);
+  let smile = 0; const bs = res.faceBlendshapes && res.faceBlendshapes[0] && res.faceBlendshapes[0].categories;
+  if (bs) for (const c of bs) if (c.categoryName === "mouthSmileLeft" || c.categoryName === "mouthSmileRight") smile += c.score / 2;
+  return { cx: (a[0] + b[0]) / 2, cy: (a[1] + b[1]) / 2, fw: Math.hypot(b[0] - a[0], b[1] - a[1]), roll: Math.atan2(b[1] - a[1], b[0] - a[0]),
+    chx: ch[0], chy: ch[1], tx: tp[0], ty: tp[1], elx: a[0], ely: a[1], erx: b[0], ery: b[1], clx: c1[0], cly: c1[1], crx: c2[0], cry: c2[1], smile };
+}
+function readHands(res) {
+  return ((res && res.landmarks) || []).map(lm => {
+    const p = lm.map(q => [q.x * W, q.y * H]);
+    const d = (i, j) => Math.hypot(p[i][0] - p[j][0], p[i][1] - p[j][1]);
+    let ext = 0; for (const [t, k] of [[8, 6], [12, 10], [16, 14], [20, 18]]) if (d(t, 0) > d(k, 0) * 1.12) ext++;
+    return { p, open: ext >= 3, fist: ext <= 1, any: true, x: (p[0][0] + p[9][0]) / 2, y: (p[0][1] + p[9][1]) / 2 };
+  }).sort((a, b) => a.x - b.x);
+}
+function evalStep(step, f, hs, relaxed) {
+  const T = step.targets(f).map(t => ({ ...t, x: clamp(t.x, 46, W - 46), y: clamp(t.y, 46, H - 46), r: step.r * f.fw, ok: false }));
+  const used = new Set();
+  for (const t of T) {
+    let best = -1, bd = 1e9;
+    hs.forEach((h, i) => { const dd = Math.hypot(h.x - t.x, h.y - t.y); if (!used.has(i) && dd < t.r && (relaxed || h[step.need]) && dd < bd) { bd = dd; best = i; } });
+    if (best >= 0) { used.add(best); t.ok = true; }
+  }
+  let ok = T.every(t => t.ok);
+  if (step.smile && !relaxed && f.smile < .3) ok = false;
+  return { T, ok };
+}
+
+/* ------------------------------------------------------------------ capture UI */
+let uiKey = "";
+function setUI(step, mode) {
+  const key = step + mode; if (key === uiKey) return; uiKey = key;
+  const st = STEPS[step];
+  $("icon").innerHTML = ICONS[st.icon]; $("cardLt").textContent = st.name;
+  $("ik").textContent = `STEP 0${step + 1} / 04 · GESTURE SAMPLE`;
+  $("ih").textContent = st.title; $("is").textContent = st.sub;
+  $("inst").classList.toggle("rec", mode === "rec");
+  $("ist").textContent = { seek: "ALIGN HANDS WITH TARGETS", hold: "POSE DETECTED — HOLD", rec: "● SAMPLING — KEEP MOVING", cool: "SAMPLE ACQUIRED ✓" }[mode];
+}
+function drawCover(ctx, src, sw, sh, dw, dh, contain) {
+  const s = contain ? Math.min(dw / sw, dh / sh) : Math.max(dw / sw, dh / sh);
+  const ox = (dw - sw * s) / 2, oy = (dh - sh * s) / 2;
+  ctx.drawImage(src, ox, oy, sw * s, sh * s); return { s, ox, oy };
+}
+const BONES = [[0,1],[1,2],[2,3],[3,4],[0,5],[5,6],[6,7],[7,8],[5,9],[9,10],[10,11],[11,12],[9,13],[13,14],[14,15],[15,16],[13,17],[17,18],[18,19],[19,20],[0,17]];
+
+function captureTick(now) {
+  if (cam.readyState < 2 || !cam.videoWidth) return;
+  // mirrored, cover-cropped camera frame -> work canvas
+  const sc = Math.max(W / cam.videoWidth, H / cam.videoHeight), sw = W / sc, sh = H / sc;
+  const sx = (cam.videoWidth - sw) / 2, sy = (cam.videoHeight - sh) * +(Q.get("cy") || .5);
+  wctx.setTransform(-1, 0, 0, 1, W, 0); wctx.drawImage(cam, sx, sy, sw, sh, 0, 0, W, H); wctx.setTransform(1, 0, 0, 1, 0, 0);
+
+  if (cam.currentTime !== lastVT) {
+    lastVT = cam.currentTime;
+    const ts = Math.max(lastTs + 1, Math.round(now)); lastTs = ts;
+    try {
+      hands = readHands(handLm.detectForVideo(work, ts));
+      const nf = readFace(faceLm.detectForVideo(work, ts));
+      if (nf) { if (F) { for (const k in nf) F[k] += (nf[k] - F[k]) * .55; } else F = nf; faceSeen = now; }
+    } catch (e) { console.warn(e); }
+    fpsN++; if (now - fpsT > 1000) { $("fps").textContent = `CAM 01 · ${fpsN} FPS`; fpsN = 0; fpsT = now; }
+  }
+  const haveFace = F && now - faceSeen < 900;
+  let f = haveFace ? F : null;
+  if (!f && AUTO) f = F = { cx: W / 2, cy: H * .4, fw: 130, roll: 0, chx: W / 2, chy: H * .4 + 90, tx: W / 2, ty: H * .4 - 80, elx: W / 2 - 65, ely: H * .4, erx: W / 2 + 65, ery: H * .4, clx: W / 2 - 40, cly: H * .4 + 25, crx: W / 2 + 40, cry: H * .4 + 25, smile: .5 };
+
+  // ---- step logic
+  const step = STEPS[S.step], el = now - S.stepT;
+  let ev = f ? evalStep(step, f, hands, el > 9000) : { T: [], ok: false };
+  if ((AUTO && el > 1200) || S.force) { ev.ok = true; ev.T.forEach(t => t.ok = true); }
+  let prog = 0;
+  if (S.mode === "cool") { prog = 1; if (now - S.coolT > 650) { S.mode = "seek"; S.stepT = now; } ev.T = []; }
+  else if (S.mode === "seek") { if (ev.ok) { S.mode = "hold"; S.holdT = now; } }
+  else if (S.mode === "hold") {
+    if (!ev.ok) S.mode = "seek";
+    else if (now - S.holdT > 450 || S.force) { S.mode = "rec"; S.recT = now; S.lastCap = 0; S.force = false; blip(88); }
+  }
+  if (S.mode === "rec") {
+    prog = clamp((now - S.recT) / CLIP_MS, 0, 1);
+    if (now - S.lastCap >= 1000 / CAP_FPS - 4) {
+      S.lastCap = now;
+      const slot = { bmp: null, f: F ? { ...F } : null }; S.clips[S.step].push(slot);
+      createImageBitmap(work).then(b => slot.bmp = b);
+    }
+    if (prog >= 1) {
+      blip(84, 2);
+      if (S.step === STEPS.length - 1) { finish(); return; }
+      S.step++; S.mode = "cool"; S.coolT = now;
+    }
+  }
+  setUI(S.step, S.mode);
+  $("ib").style.width = (prog * 100).toFixed(1) + "%";
+  $("trk").textContent = `TRACKING · ${hands.length} HAND${hands.length === 1 ? "" : "S"} · ${haveFace ? "FACE LOCK" : "NO FACE"}`;
+  $("cardRt").textContent = haveFace ? "FACE LOCK" : "NO SUBJECT";
+  $("smile").style.width = (haveFace ? clamp(F.smile * 130, 0, 100) : 0) + "%";
+
+  // ---- draw
+  const vw = view.width, vh = view.height;
+  vctx.setTransform(1, 0, 0, 1, 0, 0);
+  const m = drawCover(vctx, work, W, H, vw, vh);
+  const g = vctx.createRadialGradient(vw / 2, vh / 2, vh * .35, vw / 2, vh / 2, vh * .95);
+  g.addColorStop(0, "rgba(0,0,0,0)"); g.addColorStop(1, "rgba(0,0,0,.45)"); vctx.fillStyle = g; vctx.fillRect(0, 0, vw, vh);
+  vctx.setTransform(m.s, 0, 0, m.s, m.ox, m.oy);
+  const px = 1 / m.s * (vw / 1280);     // ~1 css-ish pixel in work coords
+  // hand skeletons
+  vctx.lineWidth = 1.6 * px; vctx.strokeStyle = "rgba(61,220,151,.85)"; vctx.fillStyle = "#eafff5";
+  for (const h of hands) {
+    vctx.beginPath(); for (const [a, b] of BONES) { vctx.moveTo(h.p[a][0], h.p[a][1]); vctx.lineTo(h.p[b][0], h.p[b][1]); } vctx.stroke();
+    for (const q of h.p) { vctx.beginPath(); vctx.arc(q[0], q[1], 2.2 * px, 0, 7); vctx.fill(); }
+  }
+  // face brackets
+  if (haveFace) {
+    const x0 = F.cx - F.fw * .72, x1 = F.cx + F.fw * .72, y0 = F.cy - F.fw * .95, y1 = F.cy + F.fw * .85, k = F.fw * .18;
+    vctx.strokeStyle = "rgba(255,255,255,.85)"; vctx.lineWidth = 1.4 * px; vctx.beginPath();
+    for (const [x, y, dx, dy] of [[x0, y0, 1, 1], [x1, y0, -1, 1], [x0, y1, 1, -1], [x1, y1, -1, -1]]) { vctx.moveTo(x + dx * k, y); vctx.lineTo(x, y); vctx.lineTo(x, y + dy * k); }
+    vctx.stroke();
+    vctx.font = `600 ${9 * px}px "JetBrains Mono",monospace`; vctx.fillStyle = "#fff"; vctx.textAlign = "left";
+    vctx.fillText("SUBJ 01", x0, y0 - 5 * px);
+  }
+  // targets
+  vctx.textAlign = "center";
+  for (const t of ev.T) {
+    const r = Math.min(t.r * .62, 62) * (1 + .04 * Math.sin(now / 180));
+    vctx.beginPath(); vctx.arc(t.x, t.y, r, 0, 7);
+    vctx.fillStyle = t.ok ? "rgba(61,220,151,.5)" : "rgba(255,79,125,.55)"; vctx.fill();
+    vctx.lineWidth = 2 * px; vctx.strokeStyle = t.ok ? "#3ddc97" : "#ff4f7d"; vctx.stroke();
+    vctx.beginPath(); vctx.moveTo(t.x - 7 * px, t.y); vctx.lineTo(t.x + 7 * px, t.y); vctx.moveTo(t.x, t.y - 7 * px); vctx.lineTo(t.x, t.y + 7 * px);
+    vctx.strokeStyle = "#fff"; vctx.lineWidth = 1.4 * px; vctx.stroke();
+    const tw = 54 * px, th = 15 * px; vctx.fillStyle = "rgba(10,14,13,.85)"; vctx.fillRect(t.x - tw / 2, t.y + r + 5 * px, tw, th);
+    vctx.fillStyle = "#fff"; vctx.font = `600 ${8.5 * px}px "JetBrains Mono",monospace`; vctx.fillText(t.ok ? "LOCKED" : t.l, t.x, t.y + r + 15.5 * px);
+  }
+  vctx.setTransform(1, 0, 0, 1, 0, 0);
+}
+
+/* ------------------------------------------------------------------ cut-outs */
+const maskC = document.createElement("canvas"), mctx = maskC.getContext("2d");
+const cutC = Object.assign(document.createElement("canvas"), { width: W, height: H }), cctx = cutC.getContext("2d");
+async function cutout(bmp) {
+  if (!segm) return bmp;
+  const r = segm.segment(bmp);
+  const masks = r.confidenceMasks; if (!masks || !masks.length) { r.close && r.close(); return bmp; }
+  const m = masks[0], a = m.getAsFloat32Array(), mw = m.width, mh = m.height, person = masks.length === 1;
+  if (maskC.width !== mw || maskC.height !== mh) { maskC.width = mw; maskC.height = mh; }
+  const id = mctx.createImageData(mw, mh), d = id.data;
+  for (let i = 0; i < a.length; i++) {
+    let v = person ? a[i] : 1 - a[i];          // multiclass: mask 0 is background
+    v = clamp((v - .32) / .4, 0, 1); d[i * 4 + 3] = v * v * (3 - 2 * v) * 255;
+  }
+  mctx.putImageData(id, 0, 0); r.close && r.close();
+  cctx.globalCompositeOperation = "source-over"; cctx.clearRect(0, 0, W, H);
+  cctx.filter = "blur(1.5px)"; cctx.drawImage(maskC, 0, 0, W, H); cctx.filter = "none";
+  cctx.globalCompositeOperation = "source-in"; cctx.drawImage(bmp, 0, 0, W, H);
+  cctx.globalCompositeOperation = "source-over";
+  const nb = await createImageBitmap(cutC); bmp.close(); return nb;
+}
+
+async function finish() {
+  S.phase = "done"; show("done");
+  if (cam.srcObject) cam.srcObject.getTracks().forEach(t => t.stop());
+  cam.pause();
+  await sleep(1700);
+  const done = $("done"); done.classList.add("pinkish", "loading");
+  $("dh").textContent = "RENDERING"; $("dp").textContent = "COMPILING DATASET…";
+  const lines = ["COMPILING DATASET…", "ISOLATING SUBJECT…", "APPLYING KAWAII FILTER…", "ADDING HEARTS ♡", "MAKING IT CUTER ♡♡"];
+  const t0 = performance.now();
+  await sleep(300);
+  S.clips = S.clips.map(c => c.filter(s => s.bmp));
+  const total = S.clips.reduce((n, c) => n + c.length, 0) || 1; let n = 0;
+  for (const clip of S.clips) for (const slot of clip) {
+    try { slot.bmp = await cutout(slot.bmp); } catch (e) { console.warn("segmentation failed", e); segm = null; }
+    n++;
+    const p = n / total; $("rb").style.width = (p * 100).toFixed(1) + "%"; $("dp").textContent = lines[Math.min(lines.length - 1, Math.floor(p * lines.length))];
+    if (n % 2 === 0) await new Promise(requestAnimationFrame);
+  }
+  await document.fonts.load('64px "Mochiy Pop One"').catch(() => {});
+  await sleep(Math.max(400, 3000 - (performance.now() - t0)));
+  startPlayback(true);
+}
+
+/* ------------------------------------------------------------------ kawaii renderer */
+function rng(seed) { return () => { seed |= 0; seed = seed + 0x6D2B79F5 | 0; let t = Math.imul(seed ^ seed >>> 15, 1 | seed); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; }; }
+function heartPath(c, s) {
+  c.beginPath(); c.moveTo(0, -.2 * s);
+  c.bezierCurveTo(-.1 * s, -.5 * s, -.6 * s, -.5 * s, -.6 * s, -.15 * s); c.bezierCurveTo(-.6 * s, .15 * s, -.25 * s, .35 * s, 0, .6 * s);
+  c.bezierCurveTo(.25 * s, .35 * s, .6 * s, .15 * s, .6 * s, -.15 * s); c.bezierCurveTo(.6 * s, -.5 * s, .1 * s, -.5 * s, 0, -.2 * s); c.closePath();
+}
+function heartSprite(blur) {
+  const n = 320, cv = Object.assign(document.createElement("canvas"), { width: n, height: n }), c = cv.getContext("2d"), s = 190;
+  c.translate(n / 2, n / 2 - 8); if (blur) c.filter = `blur(${blur}px)`;
+  const g = c.createRadialGradient(-.22 * s, -.22 * s, 4, 0, 0, .85 * s); g.addColorStop(0, "#ffc4e4"); g.addColorStop(.45, "#ff86c0"); g.addColorStop(1, "#ff4f9e");
+  c.shadowColor = "rgba(255,90,170,.55)"; c.shadowBlur = 22; heartPath(c, s); c.fillStyle = g; c.fill(); c.shadowBlur = 0;
+  c.save(); c.translate(-.3 * s, -.22 * s); c.rotate(-.6); c.beginPath(); c.ellipse(0, 0, .13 * s, .07 * s, 0, 0, 7); c.fillStyle = "rgba(255,255,255,.75)"; c.fill(); c.restore();
+  return cv;
+}
+const HEART = heartSprite(0), HEART_B = heartSprite(7);
+const R = rng(77);
+const mkHearts = (n, min, max, blurP) => Array.from({ length: n }, () => ({ x: R() * OW, size: min + R() * (max - min), sp: 60 + R() * 110, off: R() * 2000, wob: .6 + R() * 1.2, ph: R() * 7, blur: R() < blurP, a: .75 + R() * .25 }));
+const BACK = mkHearts(15, 70, 230, .35), FRONT = mkHearts(5, 120, 260, 1);
+FRONT.forEach((h, i) => h.x = i % 2 ? OW - 40 - R() * 170 : 40 + R() * 170);
+const SPARK = Array.from({ length: 16 }, () => ({ x: R() * OW, y: R() * OH, s: 10 + R() * 22, ph: R() * 7, sp: 2 + R() * 3 }));
+const bgGrad = octx.createLinearGradient(0, 0, 0, OH); bgGrad.addColorStop(0, "#ffe3f3"); bgGrad.addColorStop(.55, "#ffcfe9"); bgGrad.addColorStop(1, "#ffb9dd");
+const vig = octx.createRadialGradient(OW / 2, OH * .45, OH * .3, OW / 2, OH / 2, OH * 1.05); vig.addColorStop(0, "rgba(255,255,255,0)"); vig.addColorStop(1, "rgba(255,120,190,.38)");
+
+function drawHearts(c, t, list, punch) {
+  for (const h of list) {
+    const span = OH + h.size * 2, y = OH + h.size - ((t * h.sp + h.off) % span), x = h.x + Math.sin(t * h.wob + h.ph) * 34, s = h.size * (1 + .07 * punch) / 190;
+    c.save(); c.globalAlpha = h.a; c.translate(x, y); c.rotate(Math.sin(t * h.wob * .8 + h.ph) * .22); c.scale(s, s);
+    c.drawImage(h.blur ? HEART_B : HEART, -160, -160); c.restore();
+  }
+}
+function stickers(c, f, t, punch) {
+  const fw = f.fw;
+  for (const [x, y] of [[f.clx, f.cly], [f.crx, f.cry]]) {           // blush
+    c.save(); c.translate(x, y + .05 * fw); c.rotate(f.roll);
+    const g = c.createRadialGradient(0, 0, 0, 0, 0, fw * .2); g.addColorStop(0, "rgba(255,80,160,.5)"); g.addColorStop(1, "rgba(255,80,160,0)");
+    c.fillStyle = g; c.beginPath(); c.ellipse(0, 0, fw * .2, fw * .14, 0, 0, 7); c.fill();
+    c.lineCap = "round"; c.shadowColor = "#ff5fb0"; c.shadowBlur = 12;
+    for (const [col, lw] of [["#ff4fa3", .03], ["#ffd3ea", .011]]) {
+      c.strokeStyle = col; c.lineWidth = fw * lw;
+      for (let k = -1; k <= 1; k++) { c.beginPath(); c.moveTo(k * fw * .065 + fw * .028, -fw * .052); c.lineTo(k * fw * .065 - fw * .028, fw * .052); c.stroke(); }
+    }
+    c.restore();
+  }
+  const ux = Math.cos(f.roll), uy = Math.sin(f.roll);                  // cat ears
+  for (const sg of [-1, 1]) {
+    const e = fw * .32 * (1 + .08 * punch);
+    c.save(); c.translate(f.tx + sg * ux * fw * .36 + uy * fw * .2, f.ty + sg * uy * fw * .36 - ux * fw * .2);
+    c.rotate(f.roll + sg * .34 + sg * Math.sin(t * 7) * .05);
+    c.lineJoin = "round"; c.shadowColor = "rgba(255,80,170,.7)"; c.shadowBlur = 14;
+    c.beginPath(); c.moveTo(-.5 * e, .38 * e); c.lineTo(0, -.62 * e); c.lineTo(.5 * e, .38 * e); c.closePath();
+    c.fillStyle = "#fff"; c.strokeStyle = "#fff"; c.lineWidth = e * .2; c.stroke(); c.fill(); c.shadowBlur = 0;
+    c.beginPath(); c.moveTo(-.27 * e, .3 * e); c.lineTo(0, -.3 * e); c.lineTo(.27 * e, .3 * e); c.closePath();
+    c.fillStyle = "#ff8cc6"; c.strokeStyle = "#ff8cc6"; c.lineWidth = e * .08; c.stroke(); c.fill();
+    c.restore();
+  }
+}
+function renderK(c, t) {
+  const seg = Math.min(3, Math.floor(t / SEG)), u = t - seg * SEG, outro = t >= 4 * SEG, clip = S.clips[seg];
+  const punch = Math.exp(-((t / BEAT) % 1) * 5);
+  c.setTransform(1, 0, 0, 1, 0, 0); c.globalAlpha = 1; c.filter = "none"; c.globalCompositeOperation = "source-over";
+  c.fillStyle = bgGrad; c.fillRect(0, 0, OW, OH);
+  drawHearts(c, t, BACK, punch);
+  if (clip && clip.length) {
+    const n = clip.length, span = Math.max(1, 2 * n - 2), p = (u * CAP_FPS) % span;
+    const fr = clip[clamp(Math.floor(p < n ? p : span - p), 0, n - 1)];
+    const close = u >= SEG / 2 && fr.f, z = (close ? 1.5 : 1.09) + .05 * punch, s = OW / W * z;
+    const hw = W / (2 * z), hh = H / (2 * z);
+    const fx = close ? clamp(fr.f.cx, hw + 8, W - hw - 8) : W / 2, fy = close ? clamp(fr.f.cy + .12 * fr.f.fw, hh + 6, H - hh - 6) : H / 2;
+    c.save(); c.translate(OW / 2, OH / 2); c.rotate(Math.sin(t * 1.7) * .011); c.scale(s, s); c.translate(-fx, -fy);
+    c.shadowColor = "rgba(255,255,255,.95)"; c.shadowBlur = 26; c.filter = "brightness(1.06) saturate(1.15)";
+    c.drawImage(fr.bmp, 0, 0, W, H);
+    c.shadowBlur = 0; c.filter = "none";
+    if (fr.f) stickers(c, fr.f, t, punch);
+    c.restore();
+  }
+  drawHearts(c, t, FRONT, punch);
+  for (const sp of SPARK) {                                            // sparkles
+    const a = Math.max(0, Math.sin(t * sp.sp + sp.ph)) ** 3; if (a < .02) continue;
+    const r = sp.s * (.6 + .4 * a);
+    c.save(); c.translate(sp.x, sp.y); c.globalAlpha = a; c.fillStyle = "#fff"; c.shadowColor = "#fff"; c.shadowBlur = 10;
+    c.beginPath(); c.moveTo(0, -r); c.quadraticCurveTo(0, 0, r, 0); c.quadraticCurveTo(0, 0, 0, r); c.quadraticCurveTo(0, 0, -r, 0); c.quadraticCurveTo(0, 0, 0, -r); c.fill(); c.restore();
+  }
+  c.fillStyle = vig; c.fillRect(0, 0, OW, OH);
+  // caption
+  const cu = outro ? t - 4 * SEG : u, k = clamp(cu / .4, 0, 1), pop = 1 + 2.2 * Math.pow(k - 1, 3) + 1.2 * Math.pow(k - 1, 2);
+  c.save(); c.translate(OW / 2, outro ? OH / 2 + 250 : OH - 70); c.rotate(Math.sin(t * 3) * .03); c.scale(pop * (1 + .04 * punch), pop * (1 + .04 * punch));
+  c.font = '62px "Mochiy Pop One","Arial Rounded MT Bold",sans-serif'; c.textAlign = "center"; c.lineJoin = "round";
+  c.shadowColor = "rgba(255,60,150,.55)"; c.shadowBlur = 18; c.lineWidth = 16; c.strokeStyle = "#fff"; c.strokeText(CAPTIONS[outro ? 4 : seg], 0, 0);
+  c.shadowBlur = 0; c.fillStyle = "#ff4f9e"; c.fillText(CAPTIONS[outro ? 4 : seg], 0, 0); c.restore();
+  // cut flashes + fade out
+  let fl = 0; if (!outro && u < .22) fl = (1 - u / .22) * .85; else if (!outro && u >= SEG / 2 && u < SEG / 2 + .15) fl = (1 - (u - SEG / 2) / .15) * .4;
+  if (t > DUR - .45) fl = Math.max(fl, (t - (DUR - .45)) / .45);
+  if (fl > 0) { c.fillStyle = `rgba(255,236,246,${fl.toFixed(3)})`; c.fillRect(0, 0, OW, OH); }
+}
+
+/* ------------------------------------------------------------------ playback + export */
+let t0 = 0, recorder = null;
+function startPlayback(record) {
+  S.phase = "play"; if (record) show("none");
+  t0 = actx.currentTime + .12; playMusic(t0);
+  if (record && window.MediaRecorder) {
+    try {
+      const stream = out.captureStream(30); recDest.stream.getAudioTracks().forEach(tr => stream.addTrack(tr));
+      const mime = ["video/mp4;codecs=avc1.640028,mp4a.40.2", "video/mp4", "video/webm;codecs=vp9,opus", "video/webm"].find(m => MediaRecorder.isTypeSupported(m)) || "";
+      const chunks = []; recorder = new MediaRecorder(stream, { mimeType: mime, videoBitsPerSecond: 8e6 });
+      recorder.ondataavailable = e => e.data.size && chunks.push(e.data);
+      recorder.onstop = () => {
+        const blob = new Blob(chunks, { type: recorder.mimeType || mime });
+        $("dl").href = URL.createObjectURL(blob); $("dl").download = "kawaii." + (blob.type.includes("mp4") ? "mp4" : "webm");
+        show("end"); window.__videoBlob = blob;
+      };
+      recorder.start();
+    } catch (e) { console.warn("recording unavailable", e); recorder = null; show("end"); $("dl").style.display = "none"; }
+  }
+}
+function playTick() {
+  const t = actx.currentTime - t0;
+  if (t >= DUR) {
+    if (recorder && recorder.state === "recording") recorder.stop();
+    startPlayback(false); return;
+  }
+  renderK(octx, Math.max(0, t));
+  vctx.setTransform(1, 0, 0, 1, 0, 0); vctx.fillStyle = "#ffd3ea"; vctx.fillRect(0, 0, view.width, view.height);
+  drawCover(vctx, out, OW, OH, view.width, view.height, true);
+}
+
+/* ------------------------------------------------------------------ main loop */
+function loop(now) {
+  requestAnimationFrame(loop);
+  try { if (S.phase === "capture") captureTick(now); else if (S.phase === "play") playTick(); }
+  catch (e) { console.error(e); }
+}
+requestAnimationFrame(loop);
+
+addEventListener("keydown", e => {
+  if (e.code === "Space" && S.phase === "capture") { S.force = true; if (S.mode === "seek") { S.mode = "hold"; S.holdT = performance.now(); } e.preventDefault(); }
+  if (e.key === "r" || e.key === "R") location.reload();
+});
+$("again").onclick = () => location.reload();
+$("trk-sel").value = Object.keys(TRACKS).find(k => TRACKS[k] === track); $("trk-sel").onchange = e => setTrack(e.target.value, true);
+
+$("go").onclick = async () => {
+  $("go").disabled = true; $("err").textContent = "";
+  try {
+    initAudio();
+    if (Q.get("src")) { cam.src = Q.get("src"); cam.loop = true; cam.currentTime = +(Q.get("t") || 0); }
+    else cam.srcObject = await navigator.mediaDevices.getUserMedia({ video: { width: { ideal: 1280 }, height: { ideal: 720 }, facingMode: "user" }, audio: false });
+    await cam.play();
+    if (!Q.has("nofs")) document.documentElement.requestFullscreen?.().catch(() => {});
+    S.phase = "capture"; S.stepT = performance.now(); show("hud"); blip(79, 2);
+  } catch (e) {
+    console.error(e); $("go").disabled = false;
+    $("err").textContent = "Camera unavailable: " + (e.message || e.name) + " — allow camera access and try again.";
+  }
+};
+
+loadModels().then(() => { $("go").disabled = false; $("go").textContent = "BEGIN CALIBRATION"; window.__ready = true; })
+  .catch(e => { console.error(e); $("go").textContent = "MODEL LOAD FAILED"; $("err").textContent = e.message; });
+window.__S = S;
+</script>
+</body>
+</html>

@@ -1,0 +1,5 @@
+# media is local-only: bring your own soundtrack
+*.mp3
+*.mp4
+*.webm
+.claude/
