@@ -198,9 +198,20 @@ const FIST = (x, y, r, f, k = 1.1) => `<g transform="translate(${x} ${y}) rotate
 const ARMS = (ex, ey, wx, wy) => `<path class="arm" d="M43 124L${ex} ${ey}L${wx} ${wy}M117 124L${160 - ex} ${ey}L${160 - wx} ${wy}"/>`;
 const BUST = (smile, mid, top) => `<svg viewBox="0 0 160 150"><path class="sk" d="M26 152c0-27 19-41 54-41s54 14 54 41"/>${mid}
   <circle class="sk" cx="80" cy="50" r="22"/><path d="M72 45v4M88 45v4"/>${smile ? '<path class="sm" d="M68 55c5 10 19 10 24 0z"/>' : '<path d="M73 59c4 3 10 3 14 0"/>'}${top}</svg>`;
+// Open palms bob up and down, the two sides out of phase, like the swaying in the capture. The shoulder stays put:
+// the arm path is morphed (elbow moves half as far as the wrist) and the hand rides along with the wrist.
+function BOB(ex, ey, wx, wy, handL, handR, dy, dur = 1.1) {
+  const ease = 'calcMode="spline" keyTimes="0;.5;1" keySplines=".45 0 .55 1;.45 0 .55 1" repeatCount="indefinite"';
+  const side = (sx, ex, wx, hand, begin) => {
+    const a = `M${sx} 124L${ex} ${ey}L${wx} ${wy}`, b = `M${sx} 124L${ex} ${ey - dy / 2}L${wx} ${wy - dy}`;
+    return `<path class="arm" d="${a}"><animate attributeName="d" values="${a};${b};${a}" dur="${dur}s" begin="${begin}s" ${ease}/></path>
+      <g><animateTransform attributeName="transform" type="translate" values="0 0;0 ${-dy};0 0" dur="${dur}s" begin="${begin}s" ${ease}/>${hand}</g>`;
+  };
+  return side(43, ex, wx, handL, 0) + side(117, 160 - ex, 160 - wx, handR, -dur / 2);
+}
 const ICONS = {
-  open: BUST(0, ARMS(20, 116, 22, 74), OPEN(22, 56, -6, -1) + OPEN(138, 56, 6, 1) + '<path class="tick" d="M5 26l-4-6M22 20v-8M39 26l4-6M121 26l-4-6M138 20v-8M155 26l4-6"/>'),
-  chin: BUST(0, ARMS(30, 142, 50, 96), OPEN(47, 78, -24, -1) + OPEN(113, 78, 24, 1)),
+  open: BUST(0, BOB(20, 116, 22, 74, OPEN(22, 56, -6, -1), OPEN(138, 56, 6, 1), 9), ""),
+  chin: BUST(0, BOB(30, 142, 50, 96, OPEN(47, 78, -24, -1), OPEN(113, 78, 24, 1), 8), ""),
   fist: BUST(0, ARMS(28, 134, 52, 78), FIST(56, 60, -12, -1) + FIST(104, 60, 12, 1)),
   smile: BUST(1, ARMS(38, 142, 70, 96), FIST(72, 84, 0, -1, .95) + FIST(88, 84, 0, 1, .95)),
 };
@@ -502,8 +513,10 @@ async function finish() {
   cam.pause();
   await sleep(1700);
   const done = $("done"); done.classList.add("pinkish", "loading");
-  $("dh").textContent = "RENDERING"; $("dp").textContent = "COMPILING DATASET…";
-  const lines = ["COMPILING DATASET…", "ISOLATING SUBJECT…", "APPLYING KAWAII FILTER…", "ADDING HEARTS ♡", "MAKING IT CUTER ♡♡"];
+  $("dh").textContent = "PROCESSING CAPTURE"; $("dp").textContent = "LOADING SAMPLE BUFFER…";
+  // deliberately dull calibration jargon: nothing here may hint at what is coming
+  const lines = ["SOLVING CAMERA INTRINSICS", "ESTIMATING LENS DISTORTION (K1, K2, P1)", "UNDISTORTING SAMPLE FRAMES", "TRIANGULATING 21-PT HAND LANDMARKS",
+    "FITTING SKELETAL IK CHAIN", "REGISTERING 478-PT FACE MESH", "SEGMENTING SUBJECT DEPTH LAYER", "MINIMISING REPROJECTION ERROR", "NORMALISING JOINT ROTATIONS"];
   const t0 = performance.now();
   await sleep(300);
   S.clips = S.clips.map(c => c.filter(s => s.bmp));
@@ -511,11 +524,13 @@ async function finish() {
   for (const clip of S.clips) for (const slot of clip) {
     try { slot.bmp = await cutout(slot.bmp); } catch (e) { console.warn("segmentation failed", e); segm = null; }
     n++;
-    const p = n / total; $("rb").style.width = (p * 100).toFixed(1) + "%"; $("dp").textContent = lines[Math.min(lines.length - 1, Math.floor(p * lines.length))];
+    const p = n / total; $("rb").style.width = (p * 100).toFixed(1) + "%"; $("dp").textContent = `${lines[Math.min(lines.length - 1, Math.floor(p * lines.length))]} · FRAME ${n} / ${total}`;
     if (n % 2 === 0) await new Promise(requestAnimationFrame);
   }
+  $("dp").textContent = "WRITING CALIBRATION PROFILE…";
   await document.fonts.load('64px "Mochiy Pop One"').catch(() => {});
-  await sleep(Math.max(400, 3000 - (performance.now() - t0)));
+  await sleep(Math.max(400, 2600 - (performance.now() - t0)));
+  $("dp").textContent = "PROFILE SAVED · RMS ERROR 0.31 PX"; await sleep(500);
   startPlayback(true);
 }
 
