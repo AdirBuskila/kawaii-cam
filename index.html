@@ -55,6 +55,8 @@
   #cardR { right:4.5vw; top:22%; }
   .meter { height:3px; background:rgba(61,220,151,.18); margin-top:10px; }
   .meter span { display:block; height:100%; width:0; background:var(--g); }
+  #cardR.want { border-color:var(--g); animation:want .8s ease-in-out infinite alternate; }
+  @keyframes want { to { box-shadow:0 0 22px rgba(61,220,151,.55); } }
   #inst { position:absolute; left:50%; bottom:7vh; transform:translateX(-50%); width:min(520px,80vw);
     background:rgba(10,14,13,.88); border:1px solid rgba(255,255,255,.14); padding:14px 22px 14px; text-align:center; backdrop-filter:blur(8px); }
   #inst .k { font-size:10px; letter-spacing:.2em; color:var(--dim); }
@@ -210,9 +212,9 @@ function BOB(ex, ey, wx, wy, handL, handR, dy, dur = 1.1) {
   return side(43, ex, wx, handL, 0) + side(117, 160 - ex, 160 - wx, handR, -dur / 2);
 }
 const ICONS = {
-  open: BUST(0, BOB(20, 116, 22, 74, OPEN(22, 56, -6, -1), OPEN(138, 56, 6, 1), 9), ""),
-  chin: BUST(0, BOB(30, 142, 50, 96, OPEN(47, 78, -24, -1), OPEN(113, 78, 24, 1), 8), ""),
-  fist: BUST(0, ARMS(28, 134, 52, 78), FIST(56, 60, -12, -1) + FIST(104, 60, 12, 1)),
+  open: BUST(1, BOB(20, 116, 22, 74, OPEN(22, 56, -6, -1), OPEN(138, 56, 6, 1), 9), ""),
+  chin: BUST(1, BOB(30, 142, 50, 96, OPEN(47, 78, -24, -1), OPEN(113, 78, 24, 1), 8), ""),
+  fist: BUST(1, ARMS(28, 134, 52, 78), FIST(56, 60, -12, -1) + FIST(104, 60, 12, 1)),
   smile: BUST(1, ARMS(38, 142, 70, 96), FIST(72, 84, 0, -1, .95) + FIST(88, 84, 0, 1, .95)),
 };
 // same hand shapes, drawn inside the on-camera targets so the required hand pose is unmistakable
@@ -231,19 +233,19 @@ function glyph(c, x, y, sz, type, flip) {
 
 /* ------------------------------------------------------------------ steps */
 const STEPS = [
-  { name: "OPEN BOTH HANDS", icon: "open", need: "open", r: .78,
-    title: "Open both hands", sub: "Palms to the sensor, either side of your head — wiggle your fingers",
-    tips: ["Both hands up, level with your head", "Palms facing the camera", "All five fingers spread", "One hand in each circle"],
+  { name: "OPEN BOTH HANDS", icon: "open", need: "open", r: .78, smile: .3,
+    title: "Open both hands", sub: "Palms to the sensor either side of your head — and smile",
+    tips: ["Both hands up, level with your head", "Palms to the camera, fingers spread", "One hand in each circle", "Big smile, and hold it"],
     targets: f => [{ x: f.cx - 1.3 * f.fw, y: f.cy, l: "OPEN PALM" }, { x: f.cx + 1.3 * f.fw, y: f.cy, l: "OPEN PALM" }] },
-  { name: "HANDS BESIDE CHIN", icon: "chin", need: "open", r: .62,
-    title: "Both hands beside your chin", sub: "Open palms framing your face — sway gently",
-    tips: ["Lower both hands to chin height", "Keep the fingers open, not curled", "One palm either side of your jaw", "Elbows down and in"],
+  { name: "HANDS BESIDE CHIN", icon: "chin", need: "open", r: .62, smile: .3,
+    title: "Both hands beside your chin", sub: "Open palms framing your face — smile and sway gently",
+    tips: ["Lower both hands to chin height", "Open palms, one either side of your jaw", "Elbows down and in", "Keep smiling"],
     targets: f => [{ x: f.chx - .8 * f.fw, y: f.chy - .05 * f.fw, l: "OPEN PALM" }, { x: f.chx + .8 * f.fw, y: f.chy - .05 * f.fw, l: "OPEN PALM" }] },
-  { name: "FIST TO CHEEK", icon: "fist", need: "fist", r: .6,
-    title: "Make a fist to each cheek", sub: "Knuckles on your cheeks — tilt your head side to side",
-    tips: ["Close both hands into fists", "Rest one fist on each cheek", "Knuckles touching your face", "Keep your face visible in between"],
+  { name: "FIST TO CHEEK", icon: "fist", need: "fist", r: .6, smile: .2,
+    title: "Make a fist to each cheek", sub: "Knuckles on your cheeks, big smile — tilt your head side to side",
+    tips: ["Close both hands into fists", "One fist on each cheek, knuckles in", "Keep your mouth visible", "Smile while you do it"],
     targets: f => [{ x: f.elx - .12 * f.fw, y: f.ely + .28 * f.fw, l: "FIST" }, { x: f.erx + .12 * f.fw, y: f.ery + .28 * f.fw, l: "FIST" }] },
-  { name: "HANDS UNDER CHIN", icon: "smile", need: "any", r: .62, smile: true,
+  { name: "HANDS UNDER CHIN", icon: "smile", need: "any", r: .62, smile: .3,
     title: "Hands together under your chin", sub: "…and give a big smile for the expression baseline",
     tips: ["Bring both hands together", "Hold them just under your chin", "Big smile, teeth showing", "Smile bar on the right must fill up"],
     targets: f => [{ x: f.chx, y: f.chy + .32 * f.fw, l: "HANDS" }] },
@@ -365,7 +367,8 @@ function readHands(res) {
     return { p, open: ext >= 3, fist: ext <= 1, any: true, x: (p[0][0] + p[9][0]) / 2, y: (p[0][1] + p[9][1]) / 2 };
   }).sort((a, b) => a.x - b.x);
 }
-function evalStep(step, f, hs, relaxed) {
+// relaxed (after 9 s): any hand shape counts. smileFree (after 15 s): the smile is no longer required, so nobody gets stuck.
+function evalStep(step, f, hs, relaxed, smileFree) {
   const T = step.targets(f).map(t => ({ ...t, x: clamp(t.x, 46, W - 46), y: clamp(t.y, 46, H - 46), r: step.r * f.fw, ok: false }));
   const used = new Set();
   for (const t of T) {
@@ -373,22 +376,22 @@ function evalStep(step, f, hs, relaxed) {
     hs.forEach((h, i) => { const dd = Math.hypot(h.x - t.x, h.y - t.y); if (!used.has(i) && dd < t.r && (relaxed || h[step.need]) && dd < bd) { bd = dd; best = i; } });
     if (best >= 0) { used.add(best); t.ok = true; }
   }
-  let ok = T.every(t => t.ok);
-  if (step.smile && !relaxed && f.smile < .3) ok = false;
-  return { T, ok };
+  const handsOk = T.every(t => t.ok), smileOk = !step.smile || smileFree || f.smile >= step.smile;
+  return { T, ok: handsOk && smileOk, handsOk, smileOk };
 }
 
 /* ------------------------------------------------------------------ capture UI */
-let uiKey = "";
+let uiStep = -1, uiKey = "";
 function setUI(step, mode) {
   const key = step + mode; if (key === uiKey) return; uiKey = key;
   const st = STEPS[step];
+  $("inst").classList.toggle("rec", mode === "rec");
+  $("ist").textContent = { seek: "ALIGN HANDS WITH TARGETS", smile: "HANDS LOCKED · SMILE TO CALIBRATE EXPRESSION", hold: "POSE DETECTED — HOLD", rec: "● SAMPLING — KEEP MOVING", cool: "SAMPLE ACQUIRED ✓" }[mode];
+  if (step === uiStep) return; uiStep = step;
   $("icon").innerHTML = ICONS[st.icon]; $("cardLt").textContent = st.name;
   $("tips").innerHTML = st.tips.map(t => `<li>${t}</li>`).join("");
   $("ik").textContent = `STEP 0${step + 1} / 04 · GESTURE SAMPLE`;
   $("ih").textContent = st.title; $("is").textContent = st.sub;
-  $("inst").classList.toggle("rec", mode === "rec");
-  $("ist").textContent = { seek: "ALIGN HANDS WITH TARGETS", hold: "POSE DETECTED — HOLD", rec: "● SAMPLING — KEEP MOVING", cool: "SAMPLE ACQUIRED ✓" }[mode];
 }
 function drawCover(ctx, src, sw, sh, dw, dh, contain) {
   const s = contain ? Math.min(dw / sw, dh / sh) : Math.max(dw / sw, dh / sh);
@@ -420,7 +423,7 @@ function captureTick(now) {
 
   // ---- step logic
   const step = STEPS[S.step], el = now - S.stepT;
-  let ev = f ? evalStep(step, f, hands, el > 9000) : { T: [], ok: false };
+  let ev = f ? evalStep(step, f, hands, el > 9000, el > 15000) : { T: [], ok: false, smileOk: true };
   if ((AUTO && el > 1200) || S.force) { ev.ok = true; ev.T.forEach(t => t.ok = true); }
   let prog = 0;
   if (S.mode === "cool") { prog = 1; if (now - S.coolT > 650) { S.mode = "seek"; S.stepT = now; } ev.T = []; }
@@ -442,10 +445,12 @@ function captureTick(now) {
       S.step++; S.mode = "cool"; S.coolT = now;
     }
   }
-  setUI(S.step, S.mode);
+  const wantSmile = !!(S.mode === "seek" && ev.handsOk && !ev.smileOk);
+  setUI(S.step, wantSmile ? "smile" : S.mode);
   $("ib").style.width = (prog * 100).toFixed(1) + "%";
   $("trk").textContent = `TRACKING · ${hands.length} HAND${hands.length === 1 ? "" : "S"} · ${haveFace ? "FACE LOCK" : "NO FACE"}`;
-  $("cardRt").textContent = haveFace ? "FACE LOCK" : "NO SUBJECT";
+  $("cardRt").textContent = !haveFace ? "NO SUBJECT" : wantSmile ? "SMILE ↑" : "FACE LOCK";
+  $("cardR").classList.toggle("want", wantSmile);
   $("smile").style.width = (haveFace ? clamp(F.smile * 130, 0, 100) : 0) + "%";
 
   // ---- draw
