@@ -145,10 +145,13 @@
 
 <script type="module">
 const MP = "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@1.2.3";
+window.__delegates = {};
 const MODELS = {
   hand: "https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task",
   face: "https://storage.googleapis.com/mediapipe-models/face_landmarker/face_landmarker/float16/1/face_landmarker.task",
-  seg:  "https://storage.googleapis.com/mediapipe-models/image_segmenter/selfie_multiclass_256x256/float32/latest/selfie_multiclass_256x256.tflite",
+  // cut-out model: the light landscape selfie model is ~4x faster on GPU and ~20x on CPU than the multiclass one (?hq to use that)
+  seg:  "https://storage.googleapis.com/mediapipe-models/image_segmenter/selfie_segmenter_landscape/float16/latest/selfie_segmenter_landscape.tflite",
+  segHQ: "https://storage.googleapis.com/mediapipe-models/image_segmenter/selfie_multiclass_256x256/float32/latest/selfie_multiclass_256x256.tflite",
 };
 
 /* ------------------------------------------------------------------ config */
@@ -262,7 +265,7 @@ async function loadModels() {
   const make = async (Cls, path, opts, el) => {
     let m;
     for (const delegate of ["GPU", "CPU"]) {
-      try { m = await Cls.createFromOptions(fs, { baseOptions: { modelAssetPath: path, delegate }, ...opts }); break; }
+      try { m = await Cls.createFromOptions(fs, { baseOptions: { modelAssetPath: path, delegate }, ...opts }); window.__delegates[el] = delegate; break; }
       catch (e) { console.warn(Cls.name, delegate, "failed", e); }
     }
     $(el).textContent = m ? "ready" : "failed";
@@ -271,7 +274,7 @@ async function loadModels() {
   [handLm, faceLm, segm] = await Promise.all([
     make(HandLandmarker, MODELS.hand, { runningMode: "VIDEO", numHands: 2, minHandDetectionConfidence: .4, minHandPresenceConfidence: .4, minTrackingConfidence: .4 }, "s1"),
     make(FaceLandmarker, MODELS.face, { runningMode: "VIDEO", numFaces: 1, outputFaceBlendshapes: true }, "s2"),
-    make(ImageSegmenter, MODELS.seg, { runningMode: "IMAGE", outputConfidenceMasks: true, outputCategoryMask: false }, "s3"),
+    make(ImageSegmenter, Q.has("hq") ? MODELS.segHQ : MODELS.seg, { runningMode: "IMAGE", outputConfidenceMasks: true, outputCategoryMask: false }, "s3"),
   ]);
   if (!handLm || !faceLm) throw new Error("Could not load the tracking models (check the internet connection).");
 }
@@ -437,7 +440,7 @@ function captureTick(now) {
     if (now - S.lastCap >= 1000 / CAP_FPS - 4) {
       S.lastCap = now;
       const slot = { bmp: null, f: F ? { ...F } : null }; S.clips[S.step].push(slot);
-      createImageBitmap(work).then(b => slot.bmp = b);
+      createImageBitmap(work).then(b => { slot.bmp = b; segQ.push(slot); kickSeg(); });
     }
     if (prog >= 1) {
       blip(84, 2);
@@ -512,30 +515,45 @@ async function cutout(bmp) {
   const nb = await createImageBitmap(cutC); bmp.close(); return nb;
 }
 
+// Cut-outs are made in the background while the person is still posing, so almost nothing is left at the end.
+const segQ = []; let segBusy = false;
+async function kickSeg() {
+  if (segBusy) return; segBusy = true;
+  while (segQ.length) {
+    const slot = segQ.shift();
+    try { slot.bmp = await cutout(slot.bmp); } catch (e) { console.warn("segmentation failed", e); segm = null; }
+    slot.cut = true;
+    await sleep(S.phase === "capture" && S.mode === "rec" ? 20 : 0);   // leave the tracker room while sampling
+  }
+  segBusy = false;
+}
+
 async function finish() {
   S.phase = "done"; show("done");
   if (cam.srcObject) cam.srcObject.getTracks().forEach(t => t.stop());
   cam.pause();
-  await sleep(1700);
+  window.__timing = { captureEnd: performance.now(), leftAtEnd: segQ.length + S.clips.flat().filter(x => !x.bmp).length, of: S.clips.flat().length };
+  await sleep(1000);
   const done = $("done"); done.classList.add("pinkish", "loading");
   $("dh").textContent = "PROCESSING CAPTURE"; $("dp").textContent = "LOADING SAMPLE BUFFER…";
   // deliberately dull calibration jargon: nothing here may hint at what is coming
   const lines = ["SOLVING CAMERA INTRINSICS", "ESTIMATING LENS DISTORTION (K1, K2, P1)", "UNDISTORTING SAMPLE FRAMES", "TRIANGULATING 21-PT HAND LANDMARKS",
     "FITTING SKELETAL IK CHAIN", "REGISTERING 478-PT FACE MESH", "SEGMENTING SUBJECT DEPTH LAYER", "MINIMISING REPROJECTION ERROR", "NORMALISING JOINT ROTATIONS"];
-  const t0 = performance.now();
-  await sleep(300);
-  S.clips = S.clips.map(c => c.filter(s => s.bmp));
-  const total = S.clips.reduce((n, c) => n + c.length, 0) || 1; let n = 0;
-  for (const clip of S.clips) for (const slot of clip) {
-    try { slot.bmp = await cutout(slot.bmp); } catch (e) { console.warn("segmentation failed", e); segm = null; }
-    n++;
-    const p = n / total; $("rb").style.width = (p * 100).toFixed(1) + "%"; $("dp").textContent = `${lines[Math.min(lines.length - 1, Math.floor(p * lines.length))]} · FRAME ${n} / ${total}`;
-    if (n % 2 === 0) await new Promise(requestAnimationFrame);
+  // the bar shows the slower of: real progress, or a ~2 s minimum so it still reads as "processing"
+  const all = S.clips.flat(), total = all.length || 1, t0 = performance.now(), MIN = 2000;
+  for (;;) {
+    const real = all.filter(x => x.cut).length / total, fake = Math.min(1, (performance.now() - t0) / MIN), p = Math.min(real, fake);
+    $("rb").style.width = (p * 100).toFixed(1) + "%";
+    $("dp").textContent = `${lines[Math.min(lines.length - 1, Math.floor(p * lines.length))]} · FRAME ${Math.round(p * total)} / ${total}`;
+    if ((real >= 1 && fake >= 1) || performance.now() - t0 > 60000) break;
+    await sleep(50);
   }
+  S.clips = S.clips.map(c => c.filter(x => x.bmp));
   $("dp").textContent = "WRITING CALIBRATION PROFILE…";
   await document.fonts.load('64px "Mochiy Pop One"').catch(() => {});
-  await sleep(Math.max(400, 2600 - (performance.now() - t0)));
-  $("dp").textContent = "PROFILE SAVED · RMS ERROR 0.31 PX"; await sleep(500);
+  await sleep(300);
+  $("dp").textContent = "PROFILE SAVED · RMS ERROR 0.31 PX"; await sleep(400);
+  window.__timing.play = performance.now();
   startPlayback(true);
 }
 
