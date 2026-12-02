@@ -494,15 +494,18 @@ function captureTick(now) {
 }
 
 /* ------------------------------------------------------------------ cut-outs */
-const maskC = document.createElement("canvas"), mctx = maskC.getContext("2d");
+const maskC = document.createElement("canvas"), mctx = maskC.getContext("2d"); let maskID = null;
 const cutC = Object.assign(document.createElement("canvas"), { width: W, height: H }), cctx = cutC.getContext("2d");
+const bakeC = Object.assign(document.createElement("canvas"), { width: W, height: H }), bctx = bakeC.getContext("2d");
 async function cutout(bmp) {
   if (!segm) return bmp;
   const r = segm.segment(bmp);
   const masks = r.confidenceMasks; if (!masks || !masks.length) { r.close && r.close(); return bmp; }
   const m = masks[0], a = m.getAsFloat32Array(), mw = m.width, mh = m.height, person = masks.length === 1;
   if (maskC.width !== mw || maskC.height !== mh) { maskC.width = mw; maskC.height = mh; }
-  const id = mctx.createImageData(mw, mh), d = id.data;
+  // one reused buffer: a fresh 1.6 MB ImageData per frame piled up hundreds of MB of garbage, and its clean-up froze playback
+  if (!maskID || maskID.width !== mw || maskID.height !== mh) maskID = mctx.createImageData(mw, mh);
+  const id = maskID, d = id.data;
   for (let i = 0; i < a.length; i++) {
     let v = person ? a[i] : 1 - a[i];          // multiclass: mask 0 is background
     v = clamp((v - .32) / .4, 0, 1); d[i * 4 + 3] = v * v * (3 - 2 * v) * 255;
@@ -512,7 +515,10 @@ async function cutout(bmp) {
   cctx.filter = "blur(1.5px)"; cctx.drawImage(maskC, 0, 0, W, H); cctx.filter = "none";
   cctx.globalCompositeOperation = "source-in"; cctx.drawImage(bmp, 0, 0, W, H);
   cctx.globalCompositeOperation = "source-over";
-  const nb = await createImageBitmap(cutC); bmp.close(); return nb;
+  // glow and colour grade are baked in here once, so the export does not have to redo them 30 times a second
+  bctx.clearRect(0, 0, W, H); bctx.shadowColor = "rgba(255,255,255,.95)"; bctx.shadowBlur = 14; bctx.filter = "brightness(1.06) saturate(1.15)";
+  bctx.drawImage(cutC, 0, 0); bctx.shadowBlur = 0; bctx.filter = "none";
+  const nb = await createImageBitmap(bakeC); bmp.close(); return nb;
 }
 
 // Cut-outs are made in the background while the person is still posing, so almost nothing is left at the end.
@@ -580,6 +586,7 @@ FRONT.forEach((h, i) => h.x = i % 2 ? OW - 40 - R() * 170 : 40 + R() * 170);
 const SPARK = Array.from({ length: 16 }, () => ({ x: R() * OW, y: R() * OH, s: 10 + R() * 22, ph: R() * 7, sp: 2 + R() * 3 }));
 const bgGrad = octx.createLinearGradient(0, 0, 0, OH); bgGrad.addColorStop(0, "#ffe3f3"); bgGrad.addColorStop(.55, "#ffcfe9"); bgGrad.addColorStop(1, "#ffb9dd");
 const vig = octx.createRadialGradient(OW / 2, OH * .45, OH * .3, OW / 2, OH / 2, OH * 1.05); vig.addColorStop(0, "rgba(255,255,255,0)"); vig.addColorStop(1, "rgba(255,120,190,.38)");
+const BG = sprite(OW, OH, c => { c.fillStyle = bgGrad; c.fillRect(0, 0, OW, OH); }), VIG = sprite(OW, OH, c => { c.fillStyle = vig; c.fillRect(0, 0, OW, OH); });
 
 function drawHearts(c, t, list, punch) {
   for (const h of list) {
@@ -588,37 +595,63 @@ function drawHearts(c, t, list, punch) {
     c.drawImage(h.blur ? HEART_B : HEART, -160, -160); c.restore();
   }
 }
+// Every glowing element is drawn once into a sprite; the per-frame renderer only stamps images (no live blurs).
+function sprite(w, h, draw) { const cv = Object.assign(document.createElement("canvas"), { width: Math.ceil(w), height: Math.ceil(h) }); draw(cv.getContext("2d"), cv); return cv; }
+const F0 = 300, E0 = 110, R0 = 32;
+const BLUSH = sprite(F0 * .5 + 48, F0 * .36 + 48, (c, cv) => {
+  const fw = F0; c.translate(cv.width / 2, cv.height / 2);
+  const g = c.createRadialGradient(0, 0, 0, 0, 0, fw * .2); g.addColorStop(0, "rgba(255,80,160,.5)"); g.addColorStop(1, "rgba(255,80,160,0)");
+  c.fillStyle = g; c.beginPath(); c.ellipse(0, 0, fw * .2, fw * .14, 0, 0, 7); c.fill();
+  c.lineCap = "round"; c.shadowColor = "#ff5fb0"; c.shadowBlur = 12;
+  for (const [col, lw] of [["#ff4fa3", .03], ["#ffd3ea", .011]]) {
+    c.strokeStyle = col; c.lineWidth = fw * lw;
+    for (let k = -1; k <= 1; k++) { c.beginPath(); c.moveTo(k * fw * .065 + fw * .028, -fw * .052); c.lineTo(k * fw * .065 - fw * .028, fw * .052); c.stroke(); }
+  }
+});
+const EAR = sprite(E0 * 1.3 + 56, E0 * 1.3 + 56, (c, cv) => {
+  const e = E0; c.translate(cv.width / 2, cv.height / 2); c.lineJoin = "round";
+  c.shadowColor = "rgba(255,80,170,.7)"; c.shadowBlur = 14;
+  c.beginPath(); c.moveTo(-.5 * e, .38 * e); c.lineTo(0, -.62 * e); c.lineTo(.5 * e, .38 * e); c.closePath();
+  c.fillStyle = "#fff"; c.strokeStyle = "#fff"; c.lineWidth = e * .2; c.stroke(); c.fill(); c.shadowBlur = 0;
+  c.beginPath(); c.moveTo(-.27 * e, .3 * e); c.lineTo(0, -.3 * e); c.lineTo(.27 * e, .3 * e); c.closePath();
+  c.fillStyle = "#ff8cc6"; c.strokeStyle = "#ff8cc6"; c.lineWidth = e * .08; c.stroke(); c.fill();
+});
+const STAR = sprite(2 * (R0 + 14), 2 * (R0 + 14), (c, cv) => {
+  const r = R0; c.translate(cv.width / 2, cv.height / 2); c.fillStyle = "#fff"; c.shadowColor = "#fff"; c.shadowBlur = 10;
+  c.beginPath(); c.moveTo(0, -r); c.quadraticCurveTo(0, 0, r, 0); c.quadraticCurveTo(0, 0, 0, r); c.quadraticCurveTo(0, 0, -r, 0); c.quadraticCurveTo(0, 0, 0, -r); c.fill();
+});
+const stamp = (c, img, k) => c.drawImage(img, -img.width / 2 * k, -img.height / 2 * k, img.width * k, img.height * k);
+const CAP = {}, CS = 1.4, CP = 30;          // captions, rendered once (after the font has loaded) at 1.4x for crisp scaling
+function caption(text) {
+  if (CAP[text]) return CAP[text];
+  const m = octx; m.font = '62px "Mochiy Pop One","Arial Rounded MT Bold",sans-serif';
+  const mt = m.measureText(text), asc = mt.actualBoundingBoxAscent || 50, desc = mt.actualBoundingBoxDescent || 16;
+  const img = sprite((mt.width + 2 * CP) * CS, (asc + desc + 2 * CP) * CS, c => {
+    c.scale(CS, CS); c.font = m.font; c.textAlign = "center"; c.lineJoin = "round";
+    const x = mt.width / 2 + CP, y = CP + asc;
+    c.shadowColor = "rgba(255,60,150,.55)"; c.shadowBlur = 18 * CS; c.lineWidth = 16; c.strokeStyle = "#fff"; c.strokeText(text, x, y);
+    c.shadowBlur = 0; c.fillStyle = "#ff4f9e"; c.fillText(text, x, y);
+  });
+  return CAP[text] = { img, ox: mt.width / 2 + CP, oy: CP + asc };
+}
+
 function stickers(c, f, t, punch) {
   const fw = f.fw;
   for (const [x, y] of [[f.clx, f.cly], [f.crx, f.cry]]) {           // blush
-    c.save(); c.translate(x, y + .05 * fw); c.rotate(f.roll);
-    const g = c.createRadialGradient(0, 0, 0, 0, 0, fw * .2); g.addColorStop(0, "rgba(255,80,160,.5)"); g.addColorStop(1, "rgba(255,80,160,0)");
-    c.fillStyle = g; c.beginPath(); c.ellipse(0, 0, fw * .2, fw * .14, 0, 0, 7); c.fill();
-    c.lineCap = "round"; c.shadowColor = "#ff5fb0"; c.shadowBlur = 12;
-    for (const [col, lw] of [["#ff4fa3", .03], ["#ffd3ea", .011]]) {
-      c.strokeStyle = col; c.lineWidth = fw * lw;
-      for (let k = -1; k <= 1; k++) { c.beginPath(); c.moveTo(k * fw * .065 + fw * .028, -fw * .052); c.lineTo(k * fw * .065 - fw * .028, fw * .052); c.stroke(); }
-    }
-    c.restore();
+    c.save(); c.translate(x, y + .05 * fw); c.rotate(f.roll); stamp(c, BLUSH, fw / F0); c.restore();
   }
   const ux = Math.cos(f.roll), uy = Math.sin(f.roll);                  // cat ears
   for (const sg of [-1, 1]) {
     const e = fw * .32 * (1 + .08 * punch);
     c.save(); c.translate(f.tx + sg * ux * fw * .36 + uy * fw * .2, f.ty + sg * uy * fw * .36 - ux * fw * .2);
-    c.rotate(f.roll + sg * .34 + sg * Math.sin(t * 7) * .05);
-    c.lineJoin = "round"; c.shadowColor = "rgba(255,80,170,.7)"; c.shadowBlur = 14;
-    c.beginPath(); c.moveTo(-.5 * e, .38 * e); c.lineTo(0, -.62 * e); c.lineTo(.5 * e, .38 * e); c.closePath();
-    c.fillStyle = "#fff"; c.strokeStyle = "#fff"; c.lineWidth = e * .2; c.stroke(); c.fill(); c.shadowBlur = 0;
-    c.beginPath(); c.moveTo(-.27 * e, .3 * e); c.lineTo(0, -.3 * e); c.lineTo(.27 * e, .3 * e); c.closePath();
-    c.fillStyle = "#ff8cc6"; c.strokeStyle = "#ff8cc6"; c.lineWidth = e * .08; c.stroke(); c.fill();
-    c.restore();
+    c.rotate(f.roll + sg * .34 + sg * Math.sin(t * 7) * .05); stamp(c, EAR, e / E0); c.restore();
   }
 }
 function renderK(c, t) {
   const seg = Math.min(3, Math.floor(t / SEG)), u = t - seg * SEG, outro = t >= 4 * SEG, clip = S.clips[seg];
   const punch = Math.exp(-((t / BEAT) % 1) * 5);
   c.setTransform(1, 0, 0, 1, 0, 0); c.globalAlpha = 1; c.filter = "none"; c.globalCompositeOperation = "source-over";
-  c.fillStyle = bgGrad; c.fillRect(0, 0, OW, OH);
+  c.drawImage(BG, 0, 0);
   drawHearts(c, t, BACK, punch);
   if (clip && clip.length) {
     const n = clip.length, span = Math.max(1, 2 * n - 2), p = (u * CAP_FPS) % span;
@@ -627,9 +660,7 @@ function renderK(c, t) {
     const hw = W / (2 * z), hh = H / (2 * z);
     const fx = close ? clamp(fr.f.cx, hw + 8, W - hw - 8) : W / 2, fy = close ? clamp(fr.f.cy + .12 * fr.f.fw, hh + 6, H - hh - 6) : H / 2;
     c.save(); c.translate(OW / 2, OH / 2); c.rotate(Math.sin(t * 1.7) * .011); c.scale(s, s); c.translate(-fx, -fy);
-    c.shadowColor = "rgba(255,255,255,.95)"; c.shadowBlur = 26; c.filter = "brightness(1.06) saturate(1.15)";
-    c.drawImage(fr.bmp, 0, 0, W, H);
-    c.shadowBlur = 0; c.filter = "none";
+    c.drawImage(fr.bmp, 0, 0, W, H);                                   // glow + grade already baked in
     if (fr.f) stickers(c, fr.f, t, punch);
     c.restore();
   }
@@ -637,16 +668,13 @@ function renderK(c, t) {
   for (const sp of SPARK) {                                            // sparkles
     const a = Math.max(0, Math.sin(t * sp.sp + sp.ph)) ** 3; if (a < .02) continue;
     const r = sp.s * (.6 + .4 * a);
-    c.save(); c.translate(sp.x, sp.y); c.globalAlpha = a; c.fillStyle = "#fff"; c.shadowColor = "#fff"; c.shadowBlur = 10;
-    c.beginPath(); c.moveTo(0, -r); c.quadraticCurveTo(0, 0, r, 0); c.quadraticCurveTo(0, 0, 0, r); c.quadraticCurveTo(0, 0, -r, 0); c.quadraticCurveTo(0, 0, 0, -r); c.fill(); c.restore();
+    c.save(); c.translate(sp.x, sp.y); c.globalAlpha = a; stamp(c, STAR, r / R0); c.restore();
   }
-  c.fillStyle = vig; c.fillRect(0, 0, OW, OH);
+  c.drawImage(VIG, 0, 0);
   // caption
   const cu = outro ? t - 4 * SEG : u, k = clamp(cu / .4, 0, 1), pop = 1 + 2.2 * Math.pow(k - 1, 3) + 1.2 * Math.pow(k - 1, 2);
   c.save(); c.translate(OW / 2, outro ? OH / 2 + 250 : OH - 70); c.rotate(Math.sin(t * 3) * .03); c.scale(pop * (1 + .04 * punch), pop * (1 + .04 * punch));
-  c.font = '62px "Mochiy Pop One","Arial Rounded MT Bold",sans-serif'; c.textAlign = "center"; c.lineJoin = "round";
-  c.shadowColor = "rgba(255,60,150,.55)"; c.shadowBlur = 18; c.lineWidth = 16; c.strokeStyle = "#fff"; c.strokeText(CAPTIONS[outro ? 4 : seg], 0, 0);
-  c.shadowBlur = 0; c.fillStyle = "#ff4f9e"; c.fillText(CAPTIONS[outro ? 4 : seg], 0, 0); c.restore();
+  const cap = caption(CAPTIONS[outro ? 4 : seg]); c.drawImage(cap.img, -cap.ox, -cap.oy, cap.img.width / CS, cap.img.height / CS); c.restore();
   // cut flashes + fade out
   let fl = 0; if (!outro && u < .22) fl = (1 - u / .22) * .85; else if (!outro && u >= SEG / 2 && u < SEG / 2 + .15) fl = (1 - (u - SEG / 2) / .15) * .4;
   if (t > DUR - .45) fl = Math.max(fl, (t - (DUR - .45)) / .45);
@@ -654,7 +682,7 @@ function renderK(c, t) {
 }
 
 /* ------------------------------------------------------------------ playback + export */
-let t0 = 0, recorder = null;
+let t0 = 0, recorder = null, expStats = null;
 function startPlayback(record) {
   S.phase = "play"; if (record) show("none");
   t0 = actx.currentTime + .12; playMusic(t0);
@@ -669,17 +697,25 @@ function startPlayback(record) {
         $("dl").href = URL.createObjectURL(blob); $("dl").download = "kawaii." + (blob.type.includes("mp4") ? "mp4" : "webm");
         show("end"); window.__videoBlob = blob;
       };
-      recorder.start();
+      recorder.start(); expStats = { frames: 0, worst: 0, last: 0 };
     } catch (e) { console.warn("recording unavailable", e); recorder = null; show("end"); $("dl").style.display = "none"; }
   }
 }
 function playTick() {
   const t = actx.currentTime - t0;
   if (t >= DUR) {
-    if (recorder && recorder.state === "recording") recorder.stop();
+    if (recorder && recorder.state === "recording") {
+      recorder.stop();
+      // export health check: how smoothly the recorded pass was drawn (shows in the console and as window.__export)
+      window.__export = { fps: +(expStats.frames / DUR).toFixed(1), worstGapMs: Math.round(expStats.worst) };
+      console.info("export", window.__export);
+    }
     startPlayback(false); return;
   }
   renderK(octx, Math.max(0, t));
+  if (recorder && recorder.state === "recording") {
+    const now = performance.now(); if (expStats.last) expStats.worst = Math.max(expStats.worst, now - expStats.last); expStats.last = now; expStats.frames++;
+  }
   vctx.setTransform(1, 0, 0, 1, 0, 0); vctx.fillStyle = "#ffd3ea"; vctx.fillRect(0, 0, view.width, view.height);
   drawCover(vctx, out, OW, OH, view.width, view.height, true);
 }
