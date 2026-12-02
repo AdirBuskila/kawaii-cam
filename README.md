@@ -6,7 +6,11 @@ Your friend sits down, follows four very serious on-screen instructions ("Open b
 
 Everything runs locally in the browser. No install, no backend, no build step — it is one `index.html`.
 
-## Run it
+## Try it live
+
+**<https://adirbuskila.github.io/kawaii-cam/>** — open it in Chrome or Edge, allow the camera, sit your friend down.
+
+## Run it locally
 
 The camera only works over `http://localhost`, not from a `file://` path, so serve the folder:
 
